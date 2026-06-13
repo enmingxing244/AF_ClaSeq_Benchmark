@@ -1,0 +1,94 @@
+case_name: "GLP1R"
+
+raw_data_dir: "raw_data/GLP1R"
+results_dir: "results/GLP1R"
+
+input:
+  fasta: "inputs/GLP1R/GLP1R.fasta"
+  msa: "inputs/GLP1R/GLP1R_P43220.a3m"
+
+references:
+  state1:
+    name: "Inactive state"
+    pdb: "references/GLP1R/6LN2_reindexed.pdb"
+    chain_id: "A"
+    superposition_indices: [{"start": 107, "end": 229}, {"start": 235, "end": 393}]
+    rmsd_indices: {"start": 317, "end": 345}
+  state2:
+    name: "Active state"
+    pdb: "references/GLP1R/6X18_reindexed.pdb"
+    chain_id: "A"
+    superposition_indices: [{"start": 108, "end": 310}, {"start": 316, "end": 395}]
+    rmsd_indices: {"start": 317, "end": 345}
+
+af_claseq:
+  chain_id: "A"
+  landscape_dir: "raw_data/GLP1R/af_claseq/landscape"
+  pure_pred_state1: "raw_data/GLP1R/af_claseq/pure_state1"
+  pure_pred_state2: "raw_data/GLP1R/af_claseq/pure_state2"
+
+slurm:
+  account: "YOUR_SLURM_ACCOUNT"
+  gpus_per_node: 1
+  cpus_per_task: 16
+
+packages:
+  base_dir: "/path/to/packages"
+
+  bioemu:
+    conda_env: "/path/to/conda/envs/bioemu"
+    repo_dir: "/path/to/packages/bioemu"
+    num_samples: 10000
+    ckpt_version: "v1.1"
+    time: "01:00:00"
+
+  alphaflow:
+    conda_env: "/path/to/conda/envs/alphaflow"
+    repo_dir: "/path/to/packages/alphaflow"
+    weights: "weights/alphaflow_pdb_base_202402.pt"
+    model_type: "base"
+    samples: 250
+    self_cond: true
+    resample: true
+    tmax: 1.0
+    steps: 10
+    time: "02:00:00"
+
+  cfold:
+    conda_env: "/path/to/conda/envs/cfold"
+    repo_dir: "/path/to/packages/Cfold"
+    params: "params10000.npy"
+    num_recycles: 3
+    num_samples_per_cluster: 13
+    time: "02:00:00"
+    mem: "64G"
+
+  speach_af:
+    conda_env: "/path/to/conda/envs/speach_af"
+    repo_dir: "/path/to/packages/SPEACH_AF"
+    colabfold_env: "/path/to/conda/envs/colabfold"
+    window: 11
+    proximity: 4
+    num_seeds: 3
+    time: "00:30:00"
+    msas_per_group: 5
+    group_time: "01:00:00"
+
+  alphafold3:
+    conda_env: "/path/to/conda/envs/af3"
+    source_dir: "/path/to/alphafold3"
+    model_dir: "/path/to/alphafold3_models"
+    db_dir: "/path/to/alphafold3_database"
+    num_seeds: 10
+    num_diffusion_samples: 5
+    time: "04:00:00"
+
+  af_cluster:
+    conda_env: "/path/to/conda/envs/af_cluster"
+    repo_dir: "/path/to/packages/af_cluster"
+    colabfold_env: "/path/to/conda/envs/colabfold"
+    time: "04:00:00"
+
+analysis:
+  tmalign_binary: "/path/to/TMalign"
+  cctbx_env: "/path/to/conda/envs/cctbx_validate"

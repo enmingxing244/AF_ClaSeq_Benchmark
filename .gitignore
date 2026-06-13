@@ -1,0 +1,61 @@
+# Raw data (uploaded separately to Google Drive)
+raw_data/
+
+# Results: ignore heavy outputs (structures, figures, logs, sbatch); keep CSV +
+# markdown data summaries and the combined-plot script for publication.
+/results_backup/
+/results/**
+!/results/**/
+!/results/**/*.csv
+!/results/**/*.md
+!/results/**/*.png
+!/results/**/*.pdf
+!/results/all_combined/plot_scatter_grid.py
+
+# Package installations
+packages/
+
+# Model weights and large binaries
+*.pt
+*.xtc
+*.npz
+
+# PDB files (raw method outputs, not tracked)
+*.pdb
+
+# SLURM scripts and logs
+*.sbatch
+slurm_*.out
+slurm_*.err
+
+# Claude Code
+.claude/
+
+# Trash (cleaned-up files kept for safety)
+.trash/
+
+# Local-only backups (real-path configs + abs-path archive, kept private; never published)
+.local_backup/
+/configs_backup/
+
+# Logs
+logs/
+
+# Pickle files
+*.pkl
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# OS
+.DS_Store
+
+# Conda/pip
+*.egg-info/
+
+# Editor
+*.swp
+*.swo
+*~
