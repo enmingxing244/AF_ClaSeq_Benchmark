@@ -6,7 +6,10 @@ Main orchestrator:
   1. generate   — Generate sbatch scripts for all 6 methods (GPU jobs)
   2. submit     — Submit method sbatch jobs to SLURM
   3. extract    — Post-process outputs (AlphaFlow multi-model PDB split)
-  4. analyze    — Submit a CPU-only SLURM job that runs RMSD + Rama + plot
+  4. analyze    — Submit a CPU-only Slurm job that runs RMSD + Rama + plot
+
+Generated scheduler files and logs are retained under the Git-ignored
+``run_records/<case>/scheduler`` tree rather than beside public results.
 
 Usage:
   python run_pipeline.py configs/per_case/KaiB.yaml --steps generate submit
@@ -21,6 +24,7 @@ import yaml
 
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+BENCHMARK_ROOT = os.path.dirname(SCRIPTS_DIR)
 
 ANALYSIS_CPUS = 32
 ANALYSIS_TIME = "02:00:00"
@@ -42,10 +46,23 @@ def run_step(step_name, cmd, env=None):
     print(f"\n  Step '{step_name}' completed successfully.\n")
 
 
+def _scheduler_dir(cfg):
+    configured = cfg.get(
+        "scheduler_dir",
+        os.path.join("run_records", cfg["case_name"], "scheduler"),
+    )
+    if not os.path.isabs(configured):
+        configured = os.path.join(BENCHMARK_ROOT, configured)
+    return os.path.abspath(configured)
+
+
 def step_generate(config_path):
+    with open(config_path) as f:
+        cfg = yaml.safe_load(f)
+    scheduler_dir = _scheduler_dir(cfg)
     run_step("generate", [
         sys.executable, os.path.join(SCRIPTS_DIR, "generate_sbatch.py"),
-        config_path
+        config_path, "--scheduler-dir", scheduler_dir,
     ])
 
 
@@ -54,10 +71,12 @@ def step_submit(config_path):
     with open(config_path) as f:
         cfg = yaml.safe_load(f)
 
-    raw_dir = cfg["raw_data_dir"]
+    scheduler_dir = _scheduler_dir(cfg)
 
     import glob
-    sbatch_files = sorted(glob.glob(os.path.join(raw_dir, "*/run_*.sbatch")))
+    sbatch_files = sorted(
+        glob.glob(os.path.join(scheduler_dir, "**", "run_*.sbatch"), recursive=True)
+    )
     sbatch_files = [f for f in sbatch_files if "_group_" not in os.path.basename(f)]
     if not sbatch_files:
         print("ERROR: No sbatch scripts found. Run 'generate' step first.")
@@ -216,7 +235,10 @@ def step_analyze(config_path, workers=ANALYSIS_WORKERS, submit=True):
 
     os.makedirs(results_dir, exist_ok=True)
 
-    sbatch_path = os.path.join(results_dir, "run_analysis.sbatch")
+    run_record_dir = os.path.join(BENCHMARK_ROOT, "run_records", case)
+    scheduler_dir = os.path.join(run_record_dir, "scheduler")
+    os.makedirs(scheduler_dir, exist_ok=True)
+    sbatch_path = os.path.join(scheduler_dir, "run_analysis.sbatch")
 
     script = f"""#!/bin/bash
 #SBATCH --job-name=bench_analysis_{case}
@@ -225,8 +247,8 @@ def step_analyze(config_path, workers=ANALYSIS_WORKERS, submit=True):
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={ANALYSIS_CPUS}
-#SBATCH --output={results_dir}/slurm_analysis_%j.out
-#SBATCH --error={results_dir}/slurm_analysis_%j.err
+#SBATCH --output={scheduler_dir}/slurm_analysis_%j.out
+#SBATCH --error={scheduler_dir}/slurm_analysis_%j.err
 
 echo "=== Analysis job for {case} ==="
 echo "Node: $(hostname)"
@@ -241,30 +263,32 @@ WORKERS={workers}
 
 eval "$(conda shell.bash hook)"
 
-# --- Step 0: Extract BioEmu XTC to /tmp (one-time, under colabfold env) ---
+# --- Step 0: Extract BioEmu XTC once into the ignored raw-data archive ---
 BIOEMU_XTC="{raw_data_dir}/bioemu/samples.xtc"
 BIOEMU_TOP="{raw_data_dir}/bioemu/topology.pdb"
-BIOEMU_TMP=""
-cleanup_bioemu() {{ [ -n "$BIOEMU_TMP" ] && [ -d "$BIOEMU_TMP" ] && rm -rf "$BIOEMU_TMP" && echo "Cleaned up BioEmu temp dir: $BIOEMU_TMP"; }}
-trap cleanup_bioemu EXIT
+BIOEMU_FRAMES="{raw_data_dir}/bioemu/extracted_frames"
 if [ -f "$BIOEMU_XTC" ] && [ -f "$BIOEMU_TOP" ]; then
     echo "========================================"
-    echo "  STEP 0: Extract BioEmu frames to /tmp"
+    echo "  STEP 0: Preserve/reuse extracted BioEmu frames"
     echo "========================================"
-    BIOEMU_TMP=$(mktemp -d /tmp/bioemu_frames_XXXXXX)
-    "{colabfold_env}/bin/python" -c "
+    mkdir -p "$BIOEMU_FRAMES"
+    if compgen -G "$BIOEMU_FRAMES/bioemu_frame_*.pdb" > /dev/null; then
+        echo "Reusing existing frames in $BIOEMU_FRAMES"
+    else
+        "{colabfold_env}/bin/python" -c "
 import mdtraj as md, os, sys
-xtc, top, out = '$BIOEMU_XTC', '$BIOEMU_TOP', '$BIOEMU_TMP'
+xtc, top, out = '$BIOEMU_XTC', '$BIOEMU_TOP', '$BIOEMU_FRAMES'
 idx = 0
 for chunk in md.iterload(xtc, top=top, chunk=500):
     for i in range(chunk.n_frames):
-        chunk[i].save_pdb(os.path.join(out, f'frame_{{idx:05d}}.pdb'))
+        chunk[i].save_pdb(os.path.join(out, f'bioemu_frame_{{idx:05d}}.pdb'))
         idx += 1
 print(f'Extracted {{idx}} frames to {{out}}')
 "
-    if [ $? -ne 0 ]; then
-        echo "ERROR: BioEmu extraction failed"
-        exit 1
+        if [ $? -ne 0 ]; then
+            echo "ERROR: BioEmu extraction failed"
+            exit 1
+        fi
     fi
     echo "BioEmu extraction complete: $(date)"
     echo ""
@@ -274,9 +298,9 @@ fi
 echo "========================================"
 echo "  STEP 1: Ca-RMSD computation"
 echo "========================================"
-RMSD_CMD="\\"{colabfold_env}/bin/python\\" \\"$SCRIPTS_DIR/compute_rmsd.py\\" \\"$CONFIG\\" --workers \\"$WORKERS\\""
-if [ -n "$BIOEMU_TMP" ] && [ -d "$BIOEMU_TMP" ]; then
-    RMSD_CMD="$RMSD_CMD --bioemu-pdbs \\"$BIOEMU_TMP\\""
+RMSD_CMD="\\"{colabfold_env}/bin/python\\" \\"$SCRIPTS_DIR/compute_rmsd.py\\" \\"$CONFIG\\" --workers \\"$WORKERS\\" --run-record-dir \\"{run_record_dir}\\""
+if [ -d "$BIOEMU_FRAMES" ]; then
+    RMSD_CMD="$RMSD_CMD --bioemu-pdbs \\"$BIOEMU_FRAMES\\""
 fi
 eval $RMSD_CMD
 if [ $? -ne 0 ]; then
@@ -291,9 +315,9 @@ echo "========================================"
 echo "  STEP 2: Ramachandran / Rama-Z analysis"
 echo "========================================"
 conda activate {cctbx_env}
-RAMA_CMD="python \\"$SCRIPTS_DIR/compute_rama_z.py\\" \\"$CONFIG\\" --workers \\"$WORKERS\\""
-if [ -n "$BIOEMU_TMP" ] && [ -d "$BIOEMU_TMP" ]; then
-    RAMA_CMD="$RAMA_CMD --bioemu-pdbs \\"$BIOEMU_TMP\\""
+RAMA_CMD="python \\"$SCRIPTS_DIR/compute_rama_z.py\\" \\"$CONFIG\\" --workers \\"$WORKERS\\" --run-record-dir \\"{run_record_dir}\\""
+if [ -d "$BIOEMU_FRAMES" ]; then
+    RAMA_CMD="$RAMA_CMD --bioemu-pdbs \\"$BIOEMU_FRAMES\\""
 fi
 eval $RAMA_CMD
 RC=$?

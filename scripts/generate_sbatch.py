@@ -1,12 +1,65 @@
 #!/usr/bin/env python3
-"""Generate sbatch scripts for all 6 benchmark methods from a config file."""
+"""Generate Slurm jobs while keeping predictions separate from run records.
 
-import os
-import sys
-import json
-import yaml
+Scientific method outputs are written below ``raw_data/<case>/``. Generated
+``.sbatch`` files and scheduler stdout/stderr are written below the ignored
+``run_records/<case>/scheduler/`` tree (or an explicitly selected equivalent).
+"""
+
 import argparse
-from pathlib import Path
+import json
+import os
+
+import yaml
+
+
+REPOSITORY_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _absolute_config_path(value, base_dir=REPOSITORY_ROOT):
+    """Resolve a logical repository-relative config path for a private job."""
+    path = os.path.expanduser(value)
+    if not os.path.isabs(path):
+        path = os.path.join(base_dir, path)
+    return os.path.abspath(path)
+
+
+def _resolve_job_config_paths(cfg):
+    """Resolve path-bearing public config fields before rendering Slurm jobs.
+
+    Generated jobs are private run records, so embedding resolved paths is
+    intentional. It also keeps nested SPEACH_AF and AF_Cluster submissions
+    correct after their setup jobs change working directory.
+    """
+    cfg["raw_data_dir"] = _absolute_config_path(cfg["raw_data_dir"])
+    for key in ("fasta", "msa"):
+        if cfg.get("input", {}).get(key):
+            cfg["input"][key] = _absolute_config_path(cfg["input"][key])
+
+    path_keys = {
+        "conda_env",
+        "repo_dir",
+        "colabfold_env",
+        "source_dir",
+        "model_dir",
+        "db_dir",
+    }
+    for package in cfg.get("packages", {}).values():
+        if not isinstance(package, dict):
+            continue
+        for key in path_keys:
+            if package.get(key):
+                package[key] = _absolute_config_path(package[key])
+    return cfg
+
+
+def _method_directories(raw_dir, scheduler_dir, method):
+    """Create and return the scientific-output and scheduler directories."""
+    output_dir = os.path.abspath(os.path.expanduser(os.path.join(raw_dir, method)))
+    run_dir = os.path.abspath(os.path.expanduser(os.path.join(scheduler_dir, method)))
+    os.makedirs(output_dir, exist_ok=True)
+    os.makedirs(run_dir, exist_ok=True)
+    return output_dir, run_dir
 
 
 def read_sequence_from_fasta(fasta_path):
@@ -34,12 +87,14 @@ def _estimate_bioemu_time(seq_len, num_samples):
     return f"{min(hours, 12):02d}:00:00"
 
 
-def generate_bioemu_sbatch(cfg, raw_dir):
+def generate_bioemu_sbatch(cfg, raw_dir, scheduler_dir):
     pkg = cfg["packages"]["bioemu"]
     slurm = cfg["slurm"]
     seq = cfg["input"].get("sequence") or read_sequence_from_fasta(cfg["input"]["fasta"])
     case = cfg["case_name"]
-    bioemu_dir = os.path.join(raw_dir, "bioemu")
+    bioemu_dir, bioemu_run_dir = _method_directories(
+        raw_dir, scheduler_dir, "bioemu"
+    )
     bioemu_time = _estimate_bioemu_time(len(seq), pkg["num_samples"])
 
     script = f"""#!/bin/bash
@@ -50,8 +105,8 @@ def generate_bioemu_sbatch(cfg, raw_dir):
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={slurm['cpus_per_task']}
-#SBATCH --output={bioemu_dir}/slurm_%j.out
-#SBATCH --error={bioemu_dir}/slurm_%j.err
+#SBATCH --output={bioemu_run_dir}/slurm_%j.out
+#SBATCH --error={bioemu_run_dir}/slurm_%j.err
 
 module load cuda/12.4.1
 eval "$(conda shell.bash hook)"
@@ -70,15 +125,14 @@ python -m bioemu.sample \\
 echo "=== BioEmu complete ==="
 ls -lh {bioemu_dir}/
 """
-    out_path = os.path.join(bioemu_dir, "run_bioemu.sbatch")
-    os.makedirs(bioemu_dir, exist_ok=True)
+    out_path = os.path.join(bioemu_run_dir, "run_bioemu.sbatch")
     with open(out_path, "w") as f:
         f.write(script)
     os.chmod(out_path, 0o755)
     return out_path
 
 
-def generate_alphaflow_sbatch(cfg, raw_dir):
+def generate_alphaflow_sbatch(cfg, raw_dir, scheduler_dir):
     pkg = cfg["packages"]["alphaflow"]
     slurm = cfg["slurm"]
     case = cfg["case_name"]
@@ -104,7 +158,9 @@ def generate_alphaflow_sbatch(cfg, raw_dir):
     else:
         af_extra_flags = "--noisy_first --no_diffusion"
 
-    af_dir = os.path.join(raw_dir, "alphaflow")
+    af_dir, af_run_dir = _method_directories(
+        raw_dir, scheduler_dir, "alphaflow"
+    )
     af_msa_dir = os.path.join(af_dir, "msa_dir", protein_name, "a3m")
     input_csv = os.path.join(af_dir, "input.csv")
     af_time = max(pkg['time'], f"{min(max(2, len(seq) // 40), 12):02d}:00:00")
@@ -117,8 +173,8 @@ def generate_alphaflow_sbatch(cfg, raw_dir):
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={slurm['cpus_per_task']}
-#SBATCH --output={af_dir}/slurm_%j.out
-#SBATCH --error={af_dir}/slurm_%j.err
+#SBATCH --output={af_run_dir}/slurm_%j.out
+#SBATCH --error={af_run_dir}/slurm_%j.err
 
 module load cuda/12.4.1
 eval "$(conda shell.bash hook)"
@@ -151,15 +207,14 @@ python predict.py \\
 echo "=== AlphaFlow complete ==="
 ls -lh {af_dir}/
 """
-    out_path = os.path.join(af_dir, "run_alphaflow.sbatch")
-    os.makedirs(af_dir, exist_ok=True)
+    out_path = os.path.join(af_run_dir, "run_alphaflow.sbatch")
     with open(out_path, "w") as f:
         f.write(script)
     os.chmod(out_path, 0o755)
     return out_path
 
 
-def generate_cfold_sbatch(cfg, raw_dir):
+def generate_cfold_sbatch(cfg, raw_dir, scheduler_dir):
     pkg = cfg["packages"]["cfold"]
     slurm = cfg["slurm"]
     case = cfg["case_name"]
@@ -167,7 +222,9 @@ def generate_cfold_sbatch(cfg, raw_dir):
     msa = cfg["input"]["msa"]
 
     protein_name = get_protein_name_from_fasta(fasta)
-    cfold_dir = os.path.join(raw_dir, "cfold")
+    cfold_dir, cfold_run_dir = _method_directories(
+        raw_dir, scheduler_dir, "cfold"
+    )
     seq = cfg["input"].get("sequence") or read_sequence_from_fasta(fasta)
     cfold_time = f"{min(max(4, len(seq) // 30), 12):02d}:00:00"
 
@@ -181,8 +238,8 @@ def generate_cfold_sbatch(cfg, raw_dir):
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={slurm['cpus_per_task']}{mem_line}
-#SBATCH --output={cfold_dir}/slurm_%j.out
-#SBATCH --error={cfold_dir}/slurm_%j.err
+#SBATCH --output={cfold_run_dir}/slurm_%j.out
+#SBATCH --error={cfold_run_dir}/slurm_%j.err
 
 module load cuda/12.4.1
 eval "$(conda shell.bash hook)"
@@ -210,15 +267,14 @@ python3 ./src/predict_with_clusters.py \\
 echo "=== Cfold complete ==="
 ls -lh {cfold_dir}/
 """
-    out_path = os.path.join(cfold_dir, "run_cfold.sbatch")
-    os.makedirs(cfold_dir, exist_ok=True)
+    out_path = os.path.join(cfold_run_dir, "run_cfold.sbatch")
     with open(out_path, "w") as f:
         f.write(script)
     os.chmod(out_path, 0o755)
     return out_path
 
 
-def generate_speach_af_sbatch(cfg, raw_dir):
+def generate_speach_af_sbatch(cfg, raw_dir, scheduler_dir):
     pkg = cfg["packages"]["speach_af"]
     slurm = cfg["slurm"]
     case = cfg["case_name"]
@@ -230,7 +286,9 @@ def generate_speach_af_sbatch(cfg, raw_dir):
     colabfold_batch = os.path.join(pkg["colabfold_env"], "bin", "colabfold_batch")
     msas_per_group = pkg.get("msas_per_group", 5)
     group_time = pkg.get("group_time", "01:00:00")
-    spaf_dir = os.path.join(raw_dir, "speach_af")
+    spaf_dir, spaf_run_dir = _method_directories(
+        raw_dir, scheduler_dir, "speach_af"
+    )
 
     setup_script = f"""#!/bin/bash
 #SBATCH --job-name=bench_spaf_setup_{case}
@@ -240,16 +298,17 @@ def generate_speach_af_sbatch(cfg, raw_dir):
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={slurm['cpus_per_task']}
-#SBATCH --output={spaf_dir}/slurm_setup_%j.out
-#SBATCH --error={spaf_dir}/slurm_setup_%j.err
+#SBATCH --output={spaf_run_dir}/slurm_setup_%j.out
+#SBATCH --error={spaf_run_dir}/slurm_setup_%j.err
 
 module load cuda/12.4.1
 eval "$(conda shell.bash hook)"
 
 COLABFOLD_BATCH={colabfold_batch}
 SPAF_DIR={spaf_dir}
+SPAF_RUN_DIR={spaf_run_dir}
 
-mkdir -p $SPAF_DIR/initial_colabfold $SPAF_DIR/mutated_msas $SPAF_DIR/raw
+mkdir -p $SPAF_DIR/initial_colabfold $SPAF_DIR/mutated_msas $SPAF_DIR/raw $SPAF_RUN_DIR
 
 echo "=== SPEACH_AF Step 1: Initial ColabFold run ==="
 $COLABFOLD_BATCH {msa} $SPAF_DIR/initial_colabfold --num-seeds 1
@@ -302,7 +361,7 @@ for G in $(seq 1 $TOTAL_GROUPS); do
     GROUP_DIR=$SPAF_DIR/mutated_msas/group_$G
     GROUP_OUT=$SPAF_DIR/raw
 
-    SBATCH_FILE=$SPAF_DIR/run_speach_af_group_$G.sbatch
+    SBATCH_FILE=$SPAF_RUN_DIR/run_speach_af_group_$G.sbatch
     cat > $SBATCH_FILE << 'SBATCH_EOF'
 #!/bin/bash
 #SBATCH --job-name=bench_spaf_g__GROUP_NUM___{case}
@@ -312,8 +371,8 @@ for G in $(seq 1 $TOTAL_GROUPS); do
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={slurm['cpus_per_task']}
-#SBATCH --output=__SPAF_DIR__/slurm_group___GROUP_NUM___%j.out
-#SBATCH --error=__SPAF_DIR__/slurm_group___GROUP_NUM___%j.err
+#SBATCH --output=__SPAF_RUN_DIR__/slurm_group___GROUP_NUM___%j.out
+#SBATCH --error=__SPAF_RUN_DIR__/slurm_group___GROUP_NUM___%j.err
 
 module load cuda/12.4.1
 eval "$(conda shell.bash hook)"
@@ -326,7 +385,7 @@ SBATCH_EOF
 
     # Replace placeholders
     sed -i "s|__GROUP_NUM__|$G|g" $SBATCH_FILE
-    sed -i "s|__SPAF_DIR__|$SPAF_DIR|g" $SBATCH_FILE
+    sed -i "s|__SPAF_RUN_DIR__|$SPAF_RUN_DIR|g" $SBATCH_FILE
     sed -i "s|__COLABFOLD__|$COLABFOLD_BATCH|g" $SBATCH_FILE
     sed -i "s|__GROUP_DIR__|$GROUP_DIR|g" $SBATCH_FILE
     sed -i "s|__GROUP_OUT__|$GROUP_OUT|g" $SBATCH_FILE
@@ -337,8 +396,7 @@ done
 
 echo "=== SPEACH_AF setup complete: $TOTAL_GROUPS group jobs submitted ==="
 """
-    setup_path = os.path.join(spaf_dir, "run_speach_af_setup.sbatch")
-    os.makedirs(spaf_dir, exist_ok=True)
+    setup_path = os.path.join(spaf_run_dir, "run_speach_af_setup.sbatch")
     with open(setup_path, "w") as f:
         f.write(setup_script)
     os.chmod(setup_path, 0o755)
@@ -346,15 +404,16 @@ echo "=== SPEACH_AF setup complete: $TOTAL_GROUPS group jobs submitted ==="
     return setup_path
 
 
-def generate_af3_sbatch(cfg, raw_dir):
+def generate_af3_sbatch(cfg, raw_dir, scheduler_dir):
     pkg = cfg["packages"]["alphafold3"]
     slurm = cfg["slurm"]
     case = cfg["case_name"]
     seq = cfg["input"].get("sequence") or read_sequence_from_fasta(cfg["input"]["fasta"])
     msa_path = os.path.abspath(cfg["input"]["msa"])
 
-    af3_dir = os.path.join(raw_dir, "alphafold3")
-    os.makedirs(af3_dir, exist_ok=True)
+    af3_dir, af3_run_dir = _method_directories(
+        raw_dir, scheduler_dir, "alphafold3"
+    )
 
     import random
     num_seeds = pkg.get("num_seeds", 10)
@@ -392,8 +451,8 @@ def generate_af3_sbatch(cfg, raw_dir):
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={slurm['cpus_per_task']}
-#SBATCH --output={af3_dir}/slurm_%j.out
-#SBATCH --error={af3_dir}/slurm_%j.err
+#SBATCH --output={af3_run_dir}/slurm_%j.out
+#SBATCH --error={af3_run_dir}/slurm_%j.err
 
 module load cuda/12.4.1
 module load miniconda3/24.1.2-py310
@@ -415,14 +474,14 @@ python {pkg['source_dir']}/run_alphafold.py \\
 echo "=== AlphaFold3 complete ==="
 ls -lh {af3_dir}/
 """
-    out_path = os.path.join(af3_dir, "run_alphafold3.sbatch")
+    out_path = os.path.join(af3_run_dir, "run_alphafold3.sbatch")
     with open(out_path, "w") as f:
         f.write(script)
     os.chmod(out_path, 0o755)
     return out_path
 
 
-def generate_af_cluster_sbatch(cfg, raw_dir):
+def generate_af_cluster_sbatch(cfg, raw_dir, scheduler_dir):
     pkg = cfg["packages"]["af_cluster"]
     slurm = cfg["slurm"]
     case = cfg["case_name"]
@@ -432,7 +491,9 @@ def generate_af_cluster_sbatch(cfg, raw_dir):
     protein_name = get_protein_name_from_fasta(fasta)
     colabfold_batch = os.path.join(pkg["colabfold_env"], "bin", "colabfold_batch")
     scripts_dir = os.path.join(pkg["repo_dir"], "scripts")
-    afc_dir = os.path.join(raw_dir, "af_cluster")
+    afc_dir, afc_run_dir = _method_directories(
+        raw_dir, scheduler_dir, "af_cluster"
+    )
     num_groups = pkg.get("num_groups", 10)
     group_time = pkg.get("group_time", "01:00:00")
 
@@ -443,13 +504,16 @@ def generate_af_cluster_sbatch(cfg, raw_dir):
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --output={afc_dir}/slurm_setup_%j.out
-#SBATCH --error={afc_dir}/slurm_setup_%j.err
+#SBATCH --output={afc_run_dir}/slurm_setup_%j.out
+#SBATCH --error={afc_run_dir}/slurm_setup_%j.err
 
 eval "$(conda shell.bash hook)"
 
 AFC_DIR={afc_dir}
+AFC_RUN_DIR={afc_run_dir}
 CLUSTERED_DIR=$AFC_DIR/clustered_msas
+
+mkdir -p $AFC_RUN_DIR
 
 # --- Step 1: Cluster MSA (skip if already done) ---
 if [ -f "$CLUSTERED_DIR/{protein_name}_cluster_metadata.tsv" ]; then
@@ -508,7 +572,7 @@ echo "=== AF_Cluster Step 3: Submit group prediction jobs ==="
 for G in $(seq 1 $NUM_GROUPS); do
     GROUP_DIR=$AFC_DIR/groups/group_$G
 
-    SBATCH_FILE=$AFC_DIR/run_af_cluster_group_$G.sbatch
+    SBATCH_FILE=$AFC_RUN_DIR/run_af_cluster_group_$G.sbatch
     cat > $SBATCH_FILE << 'SBATCH_EOF'
 #!/bin/bash
 #SBATCH --job-name=bench_afc_g__GROUP_NUM___{case}
@@ -518,8 +582,8 @@ for G in $(seq 1 $NUM_GROUPS); do
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task={slurm['cpus_per_task']}
-#SBATCH --output=__AFC_DIR__/slurm_group___GROUP_NUM___%j.out
-#SBATCH --error=__AFC_DIR__/slurm_group___GROUP_NUM___%j.err
+#SBATCH --output=__AFC_RUN_DIR__/slurm_group___GROUP_NUM___%j.out
+#SBATCH --error=__AFC_RUN_DIR__/slurm_group___GROUP_NUM___%j.err
 
 module load cuda/12.4.1
 eval "$(conda shell.bash hook)"
@@ -531,7 +595,7 @@ echo "=== AF_Cluster group __GROUP_NUM__ complete ==="
 SBATCH_EOF
 
     sed -i "s|__GROUP_NUM__|$G|g" $SBATCH_FILE
-    sed -i "s|__AFC_DIR__|$AFC_DIR|g" $SBATCH_FILE
+    sed -i "s|__AFC_RUN_DIR__|$AFC_RUN_DIR|g" $SBATCH_FILE
     sed -i "s|__COLABFOLD__|{colabfold_batch}|g" $SBATCH_FILE
     sed -i "s|__GROUP_DIR__|$GROUP_DIR|g" $SBATCH_FILE
 
@@ -541,8 +605,7 @@ done
 
 echo "=== AF_Cluster setup complete: $NUM_GROUPS group jobs submitted ==="
 """
-    setup_path = os.path.join(afc_dir, "run_af_cluster_setup.sbatch")
-    os.makedirs(afc_dir, exist_ok=True)
+    setup_path = os.path.join(afc_run_dir, "run_af_cluster_setup.sbatch")
     with open(setup_path, "w") as f:
         f.write(setup_script)
     os.chmod(setup_path, 0o755)
@@ -559,12 +622,26 @@ def main():
                         help="Which methods to generate scripts for")
     parser.add_argument("--submit", action="store_true",
                         help="Submit sbatch jobs after generating scripts")
+    parser.add_argument(
+        "--scheduler-dir",
+        help=(
+            "Directory for generated sbatch files and scheduler logs "
+            "(default: config scheduler_dir or "
+            "run_records/<case>/scheduler)"
+        ),
+    )
     args = parser.parse_args()
 
     with open(args.config) as f:
-        cfg = yaml.safe_load(f)
+        cfg = _resolve_job_config_paths(yaml.safe_load(f))
 
     raw_dir = cfg["raw_data_dir"]
+    scheduler_dir = _absolute_config_path(
+        args.scheduler_dir
+        or cfg.get("scheduler_dir")
+        or os.path.join("run_records", cfg["case_name"], "scheduler")
+    )
+    os.makedirs(scheduler_dir, exist_ok=True)
 
     methods = ["bioemu", "alphaflow", "cfold", "speach_af", "alphafold3", "af_cluster"] if "all" in args.methods else args.methods
 
@@ -579,7 +656,7 @@ def main():
 
     generated = {}
     for method in methods:
-        sbatch_path = generators[method](cfg, raw_dir)
+        sbatch_path = generators[method](cfg, raw_dir, scheduler_dir)
         generated[method] = sbatch_path
         print(f"Generated: {sbatch_path}")
 

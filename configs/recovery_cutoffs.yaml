@@ -1,0 +1,21 @@
+formula: "tau_case = min(5.0 A, D12 / 2)"
+units: "angstrom"
+directional_policy: >-
+  When state-specific superposition or evaluation definitions differ, use the
+  smaller of the two directional reference-to-reference RMSDs for D12.
+
+cutoffs:
+  HRAS: 1.981316
+  KAD_ECOLI: 3.565350
+  GLP1R: 4.023758
+  T1214: 3.220327
+  pfMATE: 2.758509
+  RfaH: 4.973008
+  CALM_BOVIN: 5.000000
+  PPAC: 5.000000
+  XCL1: 4.099576
+  GB98: 4.546902
+  MurJ: 3.408284
+  KaiB: 4.126214
+  ABL1: 5.000000
+  AtaR: 2.182803

@@ -1,61 +1,91 @@
-# Raw data (uploaded separately to Google Drive)
-raw_data/
+# -----------------------------------------------------------------------------
+# Private data and preserved local provenance
+# -----------------------------------------------------------------------------
+# Raw/reference coordinates and generated method outputs are distributed through
+# an external archive, not Git.  See docs/data-availability.md.
+/raw_data/
 
-# Results: ignore heavy outputs (structures, figures, logs, sbatch); keep CSV +
-# markdown data summaries and the combined-plot script for publication.
+# Complete local run records, corrections, scheduler output, and snapshots are
+# retained on the analysis system but intentionally excluded from the public repo.
+/run_records/
 /results_backup/
-/results/**
-!/results/**/
-!/results/**/*.csv
-!/results/**/*.md
-!/results/**/*.png
-!/results/**/*.pdf
-!/results/all_combined/plot_scatter_grid.py
-
-# Package installations
-packages/
-
-# Model weights and large binaries
-*.pt
-*.xtc
-*.npz
-
-# PDB files (raw method outputs, not tracked)
-*.pdb
-
-# SLURM scripts and logs
-*.sbatch
-slurm_*.out
-slurm_*.err
-
-# Claude Code
-.claude/
-
-# Trash (cleaned-up files kept for safety)
-.trash/
-
-# Local-only backups (real-path configs + abs-path archive, kept private; never published)
-.local_backup/
+/configs/local/
 /configs_backup/
+/.local_backup/
+/.trash/
+/logs/
 
-# Logs
-logs/
+# Local method checkouts and model assets.
+/packages/
 
-# Pickle files
+# Local environments and packaging outputs.
+/envs/
+.venv/
+venv/
+.tox/
+build/
+dist/
+
+# -----------------------------------------------------------------------------
+# Generated scheduler and runtime records
+# -----------------------------------------------------------------------------
+*.sbatch
+*.out
+*.err
+*.log
+*.tmp
+
+# Curated, machine-neutral scheduler templates are public source files.
+!workflows/slurm/templates/*.sbatch
+
+# -----------------------------------------------------------------------------
+# Coordinate/model artifacts outside raw_data (defensive guardrail)
+# -----------------------------------------------------------------------------
+*.pdb
+*.cif
+*.mmcif
+*.xtc
+*.dcd
+*.trr
+*.npz
+*.npy
+*.pt
+*.pth
+*.ckpt
 *.pkl
 
-# Python
+# -----------------------------------------------------------------------------
+# Secrets and machine-local overrides
+# -----------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# -----------------------------------------------------------------------------
+# Python, test, and notebook caches
+# -----------------------------------------------------------------------------
 __pycache__/
-*.pyc
-*.pyo
-
-# OS
-.DS_Store
-
-# Conda/pip
+*.py[cod]
 *.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
 
-# Editor
+# -----------------------------------------------------------------------------
+# Editors and operating systems
+# -----------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
 *.swp
 *.swo
 *~
+
+# Local AI/tool state
+/.claude/
+/.agents/
+/.codex/

@@ -4,19 +4,19 @@ raw_data_dir: "raw_data/KaiB"
 results_dir: "results/KaiB"
 
 input:
-  fasta: "inputs/KaiB/KAIB_THEVB_Q79V61.fasta"
-  msa: "inputs/KaiB/KAIB_THEVB_Q79V61_5-95.a3m"
+  fasta: "raw_data/KaiB/inputs/KAIB_THEVB_Q79V61.fasta"
+  msa: "raw_data/KaiB/inputs/KAIB_THEVB_Q79V61_5-95.a3m"
 
 references:
   state1:
     name: "Ground state"
-    pdb: "references/KaiB/2qkeE.pdb"
+    pdb: "raw_data/references/KaiB/2qkeE.pdb"
     chain_id: "A"
     superposition_indices: {"start": 1, "end": 91}
     rmsd_indices: {"start": 1, "end": 91}
   state2:
     name: "Fold-switch state"
-    pdb: "references/KaiB/5jytA.pdb"
+    pdb: "raw_data/references/KaiB/5jytA.pdb"
     chain_id: "A"
     superposition_indices: {"start": 1, "end": 91}
     rmsd_indices: {"start": 1, "end": 91}
@@ -33,18 +33,18 @@ slurm:
   cpus_per_task: 16
 
 packages:
-  base_dir: "/path/to/packages"
+  base_dir: "packages"
 
   bioemu:
-    conda_env: "/path/to/conda/envs/bioemu"
-    repo_dir: "/path/to/packages/bioemu"
+    conda_env: "envs/bioemu"
+    repo_dir: "packages/bioemu"
     num_samples: 10000
     ckpt_version: "v1.1"
     time: "01:00:00"
 
   alphaflow:
-    conda_env: "/path/to/conda/envs/alphaflow"
-    repo_dir: "/path/to/packages/alphaflow"
+    conda_env: "envs/alphaflow"
+    repo_dir: "packages/alphaflow"
     weights: "weights/alphaflow_pdb_base_202402.pt"
     model_type: "base"
     samples: 250
@@ -55,8 +55,8 @@ packages:
     time: "02:00:00"
 
   cfold:
-    conda_env: "/path/to/conda/envs/cfold"
-    repo_dir: "/path/to/packages/Cfold"
+    conda_env: "envs/cfold"
+    repo_dir: "packages/Cfold"
     params: "params10000.npy"
     num_recycles: 3
     num_samples_per_cluster: 13
@@ -64,9 +64,9 @@ packages:
     mem: "64G"
 
   speach_af:
-    conda_env: "/path/to/conda/envs/speach_af"
-    repo_dir: "/path/to/packages/SPEACH_AF"
-    colabfold_env: "/path/to/conda/envs/colabfold"
+    conda_env: "envs/speach_af"
+    repo_dir: "packages/SPEACH_AF"
+    colabfold_env: "envs/colabfold"
     window: 11
     proximity: 4
     num_seeds: 3
@@ -75,20 +75,20 @@ packages:
     group_time: "01:00:00"
 
   alphafold3:
-    conda_env: "/path/to/conda/envs/af3"
-    source_dir: "/path/to/alphafold3"
-    model_dir: "/path/to/alphafold3_models"
-    db_dir: "/path/to/alphafold3_database"
+    conda_env: "envs/af3"
+    source_dir: "packages/alphafold3"
+    model_dir: "raw_data/shared/alphafold3_models"
+    db_dir: "raw_data/shared/alphafold3_database"
     num_seeds: 10
     num_diffusion_samples: 5
     time: "04:00:00"
 
   af_cluster:
-    conda_env: "/path/to/conda/envs/af_cluster"
-    repo_dir: "/path/to/packages/af_cluster"
-    colabfold_env: "/path/to/conda/envs/colabfold"
+    conda_env: "envs/af_cluster"
+    repo_dir: "packages/af_cluster"
+    colabfold_env: "envs/colabfold"
     time: "04:00:00"
 
 analysis:
-  tmalign_binary: "/path/to/TMalign"
-  cctbx_env: "/path/to/conda/envs/cctbx_validate"
+  tmalign_binary: "tools/TMalign"
+  cctbx_env: "envs/cctbx_validate"

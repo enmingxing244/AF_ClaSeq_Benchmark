@@ -167,12 +167,14 @@ def plot_rama_comparison(rama_df, out_path):
         return
 
     rz_col = "rama_z_whole"
+    rama_df = rama_df.copy()
     agg_dict = {
         "mean_favored": ("rama_favored", "mean"),
         "mean_outliers": ("rama_outliers", "mean"),
     }
     if rz_col in rama_df.columns:
-        agg_dict["mean_rama_z_whole"] = (rz_col, "mean")
+        rama_df["rama_z_abs"] = rama_df[rz_col].abs()
+        agg_dict["mean_abs_rama_z_whole"] = ("rama_z_abs", "mean")
     summary = rama_df.groupby("method").agg(**agg_dict)
     summary = summary.reindex(RAMA_METHODS)
     summary = summary.dropna(how="all")
@@ -184,17 +186,20 @@ def plot_rama_comparison(rama_df, out_path):
     colors = [METHOD_COLORS.get(m, "gray") for m in summary.index]
     x = range(len(labels))
 
-    has_rama_z = "mean_rama_z_whole" in summary.columns and summary["mean_rama_z_whole"].notna().any()
+    has_rama_z = (
+        "mean_abs_rama_z_whole" in summary.columns
+        and summary["mean_abs_rama_z_whole"].notna().any()
+    )
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
     ax1, ax2 = axes
 
     if has_rama_z:
-        rama_z_vals = summary["mean_rama_z_whole"]
+        rama_z_vals = summary["mean_abs_rama_z_whole"]
         valid = rama_z_vals.notna()
         labels_z = [labels[i] for i in range(len(labels)) if valid.iloc[i]]
         colors_z = [colors[i] for i in range(len(colors)) if valid.iloc[i]]
-        vals_z = np.abs(rama_z_vals[valid].values)
+        vals_z = rama_z_vals[valid].values
         x_z = range(len(labels_z))
 
         bars = ax1.bar(x_z, vals_z, color=colors_z, alpha=0.8)
@@ -207,7 +212,7 @@ def plot_rama_comparison(rama_df, out_path):
         ax1.set_title("|Rama-Z| (closer to 0 = better)")
         ax1.axhline(2, color="green", linestyle="--", alpha=0.5, linewidth=1)
         ax1.axhline(3, color="red", linestyle="--", alpha=0.5, linewidth=1)
-        ax1.set_ylim(0, max(vals_z) * 1.25)
+        ax1.set_ylim(0, max(max(vals_z) * 1.25, 1.0))
     else:
         ax1.text(0.5, 0.5, "Rama-Z not available\n(needs CCTBX)",
                  transform=ax1.transAxes, ha="center", va="center")

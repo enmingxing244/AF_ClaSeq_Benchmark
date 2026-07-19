@@ -19,6 +19,8 @@ import numpy as np
 import pandas as pd
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
+from structure_ids import assign_structure_ids, is_alphafold3_protocol_sample
+
 
 logging.basicConfig(
     level=logging.INFO,
@@ -26,6 +28,25 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger(__name__)
+
+DEFAULT_METHODS = [
+    "af_claseq", "bioemu", "alphaflow", "cfold", "speach_af",
+    "alphafold3", "af_cluster",
+]
+
+
+def _write_csv_atomic(frame, path):
+    """Replace a CSV only after its complete candidate has been written."""
+
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".tmp", prefix=os.path.basename(path) + ".",
+        dir=directory, delete=False,
+    ) as handle:
+        temporary = handle.name
+    frame.to_csv(temporary, index=False)
+    os.replace(temporary, path)
 
 
 def compute_rama_cctbx(pdb_path):
@@ -71,12 +92,12 @@ def compute_rama_cctbx(pdb_path):
 
 def _process_single(args):
     """Worker: compute Rama stats for one PDB."""
-    pdb_path, method = args
+    pdb_path, method, structure_id = args
     stats = compute_rama_cctbx(pdb_path)
     if stats is None:
         return None
     stats["method"] = method
-    stats["pdb"] = pdb_path
+    stats["structure_id"] = structure_id
     return stats
 
 
@@ -120,8 +141,16 @@ def main():
     parser.add_argument("config", help="Path to benchmark config YAML")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--bioemu-pdbs", help="Path to pre-extracted BioEmu PDB directory (skips XTC streaming)")
+    parser.add_argument(
+        "--run-record-dir",
+        help="Ignored directory for extraction logs (default: run_records/<case>)",
+    )
+    parser.add_argument(
+        "--output-csv",
+        help="optional output path (default: <results_dir>/rama_scores.csv)",
+    )
     parser.add_argument("--methods", nargs="+",
-                        default=["af_claseq", "bioemu", "alphaflow", "cfold", "speach_af", "alphafold3", "af_cluster"])
+                        default=DEFAULT_METHODS)
     args = parser.parse_args()
 
     # Verify CCTBX is available — fail immediately if not
@@ -143,8 +172,17 @@ def main():
 
     raw_dir = cfg["raw_data_dir"]
     results_dir = cfg["results_dir"]
+    run_record_dir = args.run_record_dir or os.path.join(
+        "run_records", cfg.get("case_name", "unknown_case")
+    )
+    if set(args.methods) != set(DEFAULT_METHODS) and not args.output_csv:
+        raise ValueError("--output-csv is required when --methods selects a subset")
 
-    method_pdbs = {}
+    method_sources = {}
+
+    def register(method, pdbs, source_root):
+        identifiers = assign_structure_ids(method, pdbs, source_root)
+        method_sources[method] = [(p, identifiers[p]) for p in pdbs]
 
     # AF_ClaSeq
     if "af_claseq" in args.methods:
@@ -154,15 +192,23 @@ def main():
             if d and os.path.isdir(d):
                 pure_pdbs = find_pdbs(d)
                 if pure_pdbs:
-                    method_pdbs[label] = pure_pdbs
+                    register(label, pure_pdbs, d)
         landscape_dir = cfg["af_claseq"].get("landscape_dir")
         if landscape_dir and os.path.isdir(landscape_dir):
-            landscape_pdbs = find_pdbs(landscape_dir)
-            if len(landscape_pdbs) > 400:
+            all_landscape_pdbs = find_pdbs(landscape_dir)
+            identifiers = assign_structure_ids(
+                "af_claseq", all_landscape_pdbs, landscape_dir
+            )
+            landscape_pdbs = all_landscape_pdbs
+            if len(all_landscape_pdbs) > 400:
                 rng = np.random.default_rng(42)
-                landscape_pdbs = list(rng.choice(landscape_pdbs, 400, replace=False))
+                landscape_pdbs = sorted(
+                    map(str, rng.choice(all_landscape_pdbs, 400, replace=False))
+                )
             if landscape_pdbs:
-                method_pdbs["af_claseq"] = landscape_pdbs
+                method_sources["af_claseq"] = [
+                    (p, identifiers[p]) for p in landscape_pdbs
+                ]
 
     # BioEmu: use pre-extracted PDBs if provided, otherwise stream from XTC
     bioemu_tmp_dir = None
@@ -171,14 +217,17 @@ def main():
             pdb_paths = find_pdbs(args.bioemu_pdbs)
             if pdb_paths:
                 log.info(f"Using {len(pdb_paths)} pre-extracted BioEmu PDBs from {args.bioemu_pdbs}")
-                method_pdbs["bioemu"] = pdb_paths
+                register("bioemu", pdb_paths, None)
         else:
             bioemu_dir = os.path.join(raw_dir, "bioemu")
             xtc_path = os.path.join(bioemu_dir, "samples.xtc")
             top_path = os.path.join(bioemu_dir, "topology.pdb")
 
             if os.path.exists(xtc_path) and os.path.exists(top_path):
-                bioemu_tmp_dir = tempfile.mkdtemp(prefix="bioemu_rama_")
+                os.makedirs(run_record_dir, exist_ok=True)
+                bioemu_tmp_dir = tempfile.mkdtemp(
+                    prefix="bioemu_rama_frames_", dir=run_record_dir
+                )
                 log_path = os.path.join(bioemu_tmp_dir, "extraction.log")
                 file_handler = logging.FileHandler(log_path)
                 file_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
@@ -186,7 +235,7 @@ def main():
                 log.info(f"BioEmu temp dir: {bioemu_tmp_dir}")
 
                 pdb_paths = stream_bioemu_xtc(xtc_path, top_path, bioemu_tmp_dir)
-                method_pdbs["bioemu"] = pdb_paths
+                register("bioemu", pdb_paths, None)
             else:
                 log.warning(f"BioEmu XTC not found at {xtc_path}")
 
@@ -200,14 +249,29 @@ def main():
             if os.path.isdir(pdb_dir):
                 pdbs = find_pdbs(pdb_dir)
                 if pdbs:
-                    method_pdbs[method] = pdbs
+                    if method == "alphafold3":
+                        protocol_pdbs = [
+                            p for p in pdbs if is_alphafold3_protocol_sample(p)
+                        ]
+                        skipped = len(pdbs) - len(protocol_pdbs)
+                        if skipped:
+                            log.info(
+                                "Retaining %d AlphaFold3 convenience file(s) in "
+                                "raw_data but excluding them from the 10-seed x "
+                                "5-sample benchmark",
+                                skipped,
+                            )
+                        pdbs = protocol_pdbs
+                    if not pdbs:
+                        continue
+                    register(method, pdbs, pdb_dir)
                     break
 
     all_tasks = []
-    for method, pdbs in method_pdbs.items():
-        log.info(f"{method}: {len(pdbs)} PDB files")
-        for p in pdbs:
-            all_tasks.append((p, method))
+    for method, sources in method_sources.items():
+        log.info(f"{method}: {len(sources)} PDB files")
+        for p, structure_id in sources:
+            all_tasks.append((p, method, structure_id))
 
     if not all_tasks:
         log.error("No PDB files found.")
@@ -215,6 +279,7 @@ def main():
 
     log.info(f"Processing {len(all_tasks)} structures with {args.workers} workers...")
     all_results = []
+    errors = []
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = {pool.submit(_process_single, t): t for t in all_tasks}
         for i, future in enumerate(as_completed(futures)):
@@ -222,10 +287,13 @@ def main():
                 res = future.result()
             except Exception as e:
                 task = futures[future]
-                log.warning(f"Worker error on {task[0]}: {e}")
+                errors.append(f"{task[0]}: {e}")
                 continue
             if res is not None:
                 all_results.append(res)
+            else:
+                task = futures[future]
+                errors.append(f"{task[0]}: CCTBX returned no result")
             if (i + 1) % 100 == 0:
                 log.info(f"  Processed {i + 1}/{len(all_tasks)}")
 
@@ -233,17 +301,70 @@ def main():
     if bioemu_tmp_dir:
         log.removeHandler(file_handler)
         file_handler.close()
-        os.makedirs(results_dir, exist_ok=True)
+        os.makedirs(run_record_dir, exist_ok=True)
         extraction_log = os.path.join(bioemu_tmp_dir, "extraction.log")
         if os.path.exists(extraction_log):
-            shutil.copy2(extraction_log, os.path.join(results_dir, "bioemu_rama.log"))
-        shutil.rmtree(bioemu_tmp_dir, ignore_errors=True)
-        log.info("Cleaned up BioEmu temp directory")
+            shutil.copy2(
+                extraction_log,
+                os.path.join(run_record_dir, "bioemu_rama.log"),
+            )
+        log.info(f"Preserved extracted BioEmu frames in {bioemu_tmp_dir}")
+
+    if errors:
+        raise RuntimeError(
+            f"{len(errors)} Rama worker(s) failed; first errors: {errors[:5]}"
+        )
 
     df = pd.DataFrame(all_results)
-    os.makedirs(results_dir, exist_ok=True)
-    out_csv = os.path.join(results_dir, "rama_scores.csv")
-    df.to_csv(out_csv, index=False)
+    if df.empty:
+        raise RuntimeError("no Rama results; canonical output was not replaced")
+    if df.duplicated(["method", "structure_id"]).any():
+        raise RuntimeError("duplicate deterministic structure IDs")
+    df = df.sort_values(["method", "structure_id"]).reset_index(drop=True)
+    expected_keys = {(method, structure_id) for _, method, structure_id in all_tasks}
+    observed_keys = set(zip(df["method"], df["structure_id"]))
+    if len(df) != len(all_tasks) or observed_keys != expected_keys:
+        raise RuntimeError(
+            "incomplete Rama result set: "
+            f"submitted={len(all_tasks)}, returned={len(df)}, "
+            f"missing_keys={len(expected_keys - observed_keys)}"
+        )
+    required_methods = set(args.methods)
+    if "af_claseq" in required_methods:
+        required_methods.remove("af_claseq")
+        required_methods.update(
+            {"af_claseq", "af_claseq_pure_s1", "af_claseq_pure_s2"}
+        )
+    missing_methods = required_methods.difference(df["method"].unique())
+    if missing_methods:
+        raise RuntimeError(
+            f"requested methods produced no Rama rows: {sorted(missing_methods)}"
+        )
+    required_numeric = [
+        "rama_favored", "rama_allowed", "rama_outliers", "n_residues",
+        "rama_z_whole", "rama_z_whole_sigma",
+    ]
+    if not np.isfinite(df[required_numeric].to_numpy(dtype=float)).all():
+        raise RuntimeError("non-finite required Rama metrics; canonical output was not replaced")
+    os.makedirs(run_record_dir, exist_ok=True)
+    task_paths = {
+        (method, structure_id): pdb
+        for pdb, method, structure_id in all_tasks
+    }
+    provenance = df[["method", "structure_id"]].copy()
+    provenance["pdb"] = [
+        task_paths[(method, structure_id)]
+        for method, structure_id in zip(
+            provenance["method"], provenance["structure_id"]
+        )
+    ]
+    _write_csv_atomic(
+        provenance,
+        os.path.join(run_record_dir, "rama_structure_manifest.csv"),
+    )
+    out_csv = args.output_csv or os.path.join(results_dir, "rama_scores.csv")
+    os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
+    _write_csv_atomic(df, out_csv)
     log.info(f"Wrote {len(df)} rows to {out_csv}")
 
     if df.empty or "method" not in df.columns:
@@ -253,7 +374,7 @@ def main():
 
     print("\n=== Ramachandran Summary ===")
     agg_dict = {
-        "n": ("pdb", "count"),
+        "n": ("structure_id", "count"),
         "mean_favored%": ("rama_favored", "mean"),
         "mean_outliers%": ("rama_outliers", "mean"),
         "mean_rama_z_whole": ("rama_z_whole", "mean"),

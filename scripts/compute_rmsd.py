@@ -5,7 +5,7 @@ Compute Ca-atom RMSD for all methods' structures against reference states.
 Supports configurable superposition and RMSD residue indices per reference,
 and streaming directly from BioEmu XTC trajectories without extracting PDBs.
 
-Output CSV columns: method, pdb, rmsd_state1, rmsd_state2
+Output CSV columns: method, structure_id, rmsd_state1, rmsd_state2
 """
 
 import os
@@ -20,6 +20,8 @@ import pandas as pd
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from Bio.PDB import PDBParser, Superimposer
 
+from structure_ids import assign_structure_ids, is_alphafold3_protocol_sample
+
 
 logging.basicConfig(
     level=logging.INFO,
@@ -27,6 +29,27 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger(__name__)
+
+DEFAULT_METHODS = [
+    "af_claseq", "bioemu", "alphaflow", "cfold", "speach_af",
+    "alphafold3", "af_cluster",
+]
+
+
+def _write_csv_atomic(frame, path):
+    """Replace a CSV only after its complete candidate has been written."""
+
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".tmp", prefix=os.path.basename(path) + ".",
+        dir=directory, delete=False,
+    ) as handle:
+        temporary = handle.name
+    # If writing fails, retain the .tmp candidate in the ignored run/output
+    # area for diagnosis; only a complete candidate replaces the destination.
+    frame.to_csv(temporary, index=False)
+    os.replace(temporary, path)
 
 _pdb_parser = PDBParser(QUIET=True)
 
@@ -144,15 +167,37 @@ def compute_ca_rmsd(target_pdb, reference_pdb, superposition_indices, rmsd_indic
 
 def _compute_single_pdb(args):
     """Worker: compute RMSD to both reference states for one PDB file."""
-    (pdb_path, ref1, ref2, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
-     ref_chain1, ref_chain2, tgt_chain, method) = args
+    if len(args) == 12:
+        (pdb_path, ref1, ref2, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
+         ref_chain1, ref_chain2, tgt_chain, method, structure_id) = args
+    else:
+        # Backward compatibility for private recovery utilities that use this
+        # worker to retain an internal path-level provenance join.
+        (pdb_path, ref1, ref2, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
+         ref_chain1, ref_chain2, tgt_chain, method) = args
+        structure_id = None
     rmsd1 = compute_ca_rmsd(pdb_path, ref1, sup_idx1, rmsd_idx1, ref_chain1, tgt_chain)
     rmsd2 = compute_ca_rmsd(pdb_path, ref2, sup_idx2, rmsd_idx2, ref_chain2, tgt_chain)
-    return {"method": method, "pdb": pdb_path, "rmsd_state1": rmsd1, "rmsd_state2": rmsd2}
+    return {
+        "method": method,
+        "structure_id": structure_id,
+        "pdb": pdb_path,
+        "rmsd_state1": rmsd1,
+        "rmsd_state2": rmsd2,
+    }
 
 
 def _parallel_compute(tasks, workers):
+    if workers == 1:
+        results = []
+        for i, task in enumerate(tasks):
+            results.append(_compute_single_pdb(task))
+            if (i + 1) % 100 == 0:
+                log.info(f"  Processed {i + 1}/{len(tasks)}")
+        return results
+
     results = []
+    errors = []
     with ProcessPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(_compute_single_pdb, t): t for t in tasks}
         for i, future in enumerate(as_completed(futures)):
@@ -160,9 +205,13 @@ def _parallel_compute(tasks, workers):
                 results.append(future.result())
             except Exception as e:
                 task = futures[future]
-                log.warning(f"Worker error on {task[0]}: {e}")
+                errors.append(f"{task[0]}: {e}")
             if (i + 1) % 100 == 0:
                 log.info(f"  Processed {i + 1}/{len(tasks)}")
+    if errors:
+        raise RuntimeError(
+            f"{len(errors)} RMSD worker(s) failed; first errors: {errors[:5]}"
+        )
     return results
 
 
@@ -216,8 +265,16 @@ def main():
     parser.add_argument("config", help="Path to benchmark config YAML")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--bioemu-pdbs", help="Path to pre-extracted BioEmu PDB directory (skips XTC streaming)")
+    parser.add_argument(
+        "--run-record-dir",
+        help="Ignored directory for extraction logs (default: run_records/<case>)",
+    )
+    parser.add_argument(
+        "--output-csv",
+        help="optional output path (required when computing a method subset)",
+    )
     parser.add_argument("--methods", nargs="+",
-                        default=["af_claseq", "bioemu", "alphaflow", "cfold", "speach_af", "alphafold3", "af_cluster"])
+                        default=DEFAULT_METHODS)
     args = parser.parse_args()
 
     with open(args.config) as f:
@@ -225,6 +282,11 @@ def main():
 
     raw_dir = cfg["raw_data_dir"]
     results_dir = cfg["results_dir"]
+    run_record_dir = args.run_record_dir or os.path.join(
+        "run_records", cfg.get("case_name", "unknown_case")
+    )
+    if set(args.methods) != set(DEFAULT_METHODS) and not args.output_csv:
+        raise ValueError("--output-csv is required when --methods selects a subset")
 
     ref1_pdb, ref_chain1, sup_idx1, rmsd_idx1 = _get_ref_config(cfg, "state1")
     ref2_pdb, ref_chain2, sup_idx2, rmsd_idx2 = _get_ref_config(cfg, "state2")
@@ -237,10 +299,19 @@ def main():
     af_claseq_chain = cfg.get("af_claseq", {}).get("chain_id", "A")
 
     all_results = []
+    submitted_tasks = []
 
-    def _make_task(pdb, method, tgt_chain="A"):
+    def _make_task(pdb, method, structure_id, tgt_chain="A"):
         return (pdb, ref1_pdb, ref2_pdb, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
-                ref_chain1, ref_chain2, tgt_chain, method)
+                ref_chain1, ref_chain2, tgt_chain, method, structure_id)
+
+    def _make_tasks(pdbs, method, source_root, tgt_chain="A"):
+        identifiers = assign_structure_ids(method, pdbs, source_root)
+        return [_make_task(p, method, identifiers[p], tgt_chain) for p in pdbs]
+
+    def _compute_tasks(tasks):
+        submitted_tasks.extend(tasks)
+        all_results.extend(_parallel_compute(tasks, args.workers))
 
     # --- AF_ClaSeq ---
     if "af_claseq" in args.methods:
@@ -248,8 +319,8 @@ def main():
         if landscape_dir and os.path.isdir(landscape_dir):
             pdbs = find_pdbs(landscape_dir)
             log.info(f"Computing RMSD for {len(pdbs)} AF_ClaSeq landscape structures...")
-            tasks = [_make_task(p, "af_claseq", af_claseq_chain) for p in pdbs]
-            all_results.extend(_parallel_compute(tasks, args.workers))
+            tasks = _make_tasks(pdbs, "af_claseq", landscape_dir, af_claseq_chain)
+            _compute_tasks(tasks)
 
         for state_key, label in [("pure_pred_state1", "af_claseq_pure_s1"),
                                  ("pure_pred_state2", "af_claseq_pure_s2")]:
@@ -257,8 +328,8 @@ def main():
             if pred_dir and os.path.isdir(pred_dir):
                 pdbs = find_pdbs(pred_dir)
                 log.info(f"Computing RMSD for {len(pdbs)} {label} structures...")
-                tasks = [_make_task(p, label, af_claseq_chain) for p in pdbs]
-                all_results.extend(_parallel_compute(tasks, args.workers))
+                tasks = _make_tasks(pdbs, label, pred_dir, af_claseq_chain)
+                _compute_tasks(tasks)
 
     # --- BioEmu: use pre-extracted PDBs if provided, otherwise stream from XTC ---
     if "bioemu" in args.methods:
@@ -266,8 +337,8 @@ def main():
             pdb_paths = find_pdbs(args.bioemu_pdbs)
             if pdb_paths:
                 log.info(f"Using {len(pdb_paths)} pre-extracted BioEmu PDBs from {args.bioemu_pdbs}")
-                tasks = [_make_task(p, "bioemu") for p in pdb_paths]
-                all_results.extend(_parallel_compute(tasks, args.workers))
+                tasks = _make_tasks(pdb_paths, "bioemu", None)
+                _compute_tasks(tasks)
             else:
                 log.warning(f"--bioemu-pdbs directory '{args.bioemu_pdbs}' exists but contains no PDB files")
         else:
@@ -276,7 +347,10 @@ def main():
             top_path = os.path.join(bioemu_dir, "topology.pdb")
 
             if os.path.exists(xtc_path) and os.path.exists(top_path):
-                tmp_dir = tempfile.mkdtemp(prefix="bioemu_rmsd_")
+                os.makedirs(run_record_dir, exist_ok=True)
+                tmp_dir = tempfile.mkdtemp(
+                    prefix="bioemu_rmsd_frames_", dir=run_record_dir
+                )
                 log_path = os.path.join(tmp_dir, "extraction.log")
                 file_handler = logging.FileHandler(log_path)
                 file_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
@@ -286,16 +360,18 @@ def main():
                 try:
                     pdb_paths = stream_bioemu_xtc(xtc_path, top_path, tmp_dir)
                     log.info(f"Running RMSD on {len(pdb_paths)} BioEmu frames with {args.workers} workers...")
-                    tasks = [_make_task(p, "bioemu") for p in pdb_paths]
-                    all_results.extend(_parallel_compute(tasks, args.workers))
+                    tasks = _make_tasks(pdb_paths, "bioemu", None)
+                    _compute_tasks(tasks)
                 finally:
                     log.removeHandler(file_handler)
                     file_handler.close()
-                    os.makedirs(results_dir, exist_ok=True)
+                    os.makedirs(run_record_dir, exist_ok=True)
                     if os.path.exists(log_path):
-                        shutil.copy2(log_path, os.path.join(results_dir, "bioemu_rmsd.log"))
-                    shutil.rmtree(tmp_dir, ignore_errors=True)
-                    log.info("Cleaned up BioEmu temp directory")
+                        shutil.copy2(
+                            log_path,
+                            os.path.join(run_record_dir, "bioemu_rmsd.log"),
+                        )
+                    log.info(f"Preserved extracted BioEmu frames in {tmp_dir}")
             else:
                 log.warning(f"BioEmu XTC not found at {xtc_path}")
 
@@ -305,36 +381,81 @@ def main():
             continue
         method_base = os.path.join(raw_dir, method)
         pdbs = []
+        source_root = None
         for subdir in ["pdbs", "groups", "raw", ""]:
             candidate = os.path.join(method_base, subdir) if subdir else method_base
             if os.path.isdir(candidate):
                 pdbs = find_pdbs(candidate)
                 if pdbs:
+                    source_root = candidate
                     break
         if not pdbs:
             log.warning(f"No PDB files found for {method} in {method_base}")
             continue
+        if method == "alphafold3":
+            protocol_pdbs = [p for p in pdbs if is_alphafold3_protocol_sample(p)]
+            skipped = len(pdbs) - len(protocol_pdbs)
+            if skipped:
+                log.info(
+                    "Retaining %d AlphaFold3 convenience file(s) in raw_data "
+                    "but excluding them from the 10-seed x 5-sample benchmark",
+                    skipped,
+                )
+            pdbs = protocol_pdbs
+            if not pdbs:
+                log.warning("No protocol AlphaFold3 seed/sample PDBs found")
+                continue
         log.info(f"Computing RMSD for {len(pdbs)} {method} structures...")
-        tasks = [_make_task(p, method) for p in pdbs]
-        all_results.extend(_parallel_compute(tasks, args.workers))
-
-    # Replace the per-structure file path with a generic, unique id (<method>_<index>)
-    # so the published CSV reproduces the figures without exposing any real file path.
-    # Plotting uses only 'method' + the RMSD columns; this column is just a row label.
-    counters = {}
-    for r in all_results:
-        m = r["method"]
-        counters[m] = counters.get(m, 0) + 1
-        r["pdb"] = f"{m}_{counters[m]:06d}"
+        tasks = _make_tasks(pdbs, method, source_root)
+        _compute_tasks(tasks)
 
     if not all_results:
         log.error("No results to write.")
         return
 
-    df = pd.DataFrame(all_results).rename(columns={"pdb": "structure_id"})
-    os.makedirs(results_dir, exist_ok=True)
-    out_csv = os.path.join(results_dir, "rmsd_scores.csv")
-    df.to_csv(out_csv, index=False)
+    df = pd.DataFrame(all_results)
+    if df["structure_id"].isna().any():
+        raise RuntimeError("missing deterministic structure IDs")
+    if df.duplicated(["method", "structure_id"]).any():
+        raise RuntimeError("duplicate deterministic structure IDs")
+    expected_keys = {(task[-2], task[-1]) for task in submitted_tasks}
+    observed_keys = set(zip(df["method"], df["structure_id"]))
+    if len(df) != len(submitted_tasks) or observed_keys != expected_keys:
+        raise RuntimeError(
+            "incomplete RMSD result set: "
+            f"submitted={len(submitted_tasks)}, returned={len(df)}, "
+            f"missing_keys={len(expected_keys - observed_keys)}"
+        )
+    required_methods = set(args.methods)
+    if "af_claseq" in required_methods:
+        required_methods.remove("af_claseq")
+        required_methods.update(
+            {"af_claseq", "af_claseq_pure_s1", "af_claseq_pure_s2"}
+        )
+    missing_methods = required_methods.difference(df["method"].unique())
+    if missing_methods:
+        raise RuntimeError(
+            f"requested methods produced no RMSD rows: {sorted(missing_methods)}"
+        )
+    if not np.isfinite(df[["rmsd_state1", "rmsd_state2"]].to_numpy(dtype=float)).all():
+        raise RuntimeError("non-finite RMSD values; canonical output was not replaced")
+    os.makedirs(run_record_dir, exist_ok=True)
+    provenance_path = os.path.join(
+        run_record_dir, "rmsd_structure_manifest.csv"
+    )
+    (
+        df[["method", "structure_id", "pdb"]]
+        .sort_values(["method", "structure_id"])
+        .pipe(_write_csv_atomic, provenance_path)
+    )
+    log.info(f"Wrote private structure manifest to {provenance_path}")
+    df = (
+        df[["method", "structure_id", "rmsd_state1", "rmsd_state2"]]
+        .sort_values(["method", "structure_id"])
+        .reset_index(drop=True)
+    )
+    out_csv = args.output_csv or os.path.join(results_dir, "rmsd_scores.csv")
+    _write_csv_atomic(df, out_csv)
     log.info(f"Wrote {len(df)} rows to {out_csv}")
 
     print("\n=== RMSD Summary ===")

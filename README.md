@@ -5,9 +5,12 @@ evaluated across **14 protein systems** that adopt two distinct functional state
 Every competing method is run with its **paper-default settings** for a fair comparison that
 reflects each method's best-documented performance.
 
-For each method, every predicted structure is scored by **Cα-RMSD** to two reference states
-and by **Ramachandran quality** (CCTBX `ramalyze` + Rama-Z). The headline result is a
-conformational-landscape scatter (RMSD→state 1 vs RMSD→state 2) per method per case.
+For each method, every released prediction is scored by **Cα-RMSD** to two reference states.
+**Ramachandran quality** (CCTBX `ramalyze` + Rama-Z) is reported for the released protocol
+sample. A separate hit-level audit records the quality calculation—or an explicit
+source-unavailable status—for every recovered structure considered in the aggregate
+statistics. The headline result is a conformational-landscape scatter (RMSD→state 1 vs
+RMSD→state 2) per method per case.
 
 ## Methods
 
@@ -27,22 +30,22 @@ conformational-landscape scatter (RMSD→state 1 vs RMSD→state 2) per method p
 ## Benchmark cases
 
 All 14 systems, with the two reference states (PDB code in parentheses) and the residue
-range used for superposition / RMSD:
+range used for RMSD evaluation:
 
 | Case | State 1 (PDB) | State 2 (PDB) | RMSD residues |
 |------|----------------|----------------|----------------|
 | **ABL1** | Inactive (6XRG) | Active (6XR6) | 142–166 |
-| **AtaR** | Neutralizing (6AJM) | Non-neutralizing (6GTO) | 1–88 |
+| **AtaR** | Neutralizing (6AJM) | Non-neutralizing (6GTO) | S1: 15–86; S2: 15–70 |
 | **CALM_BOVIN** | Bound (1CDL) | Apo (1CLL) | 5–146 |
-| **GB98** | 3α conformation (2LHC) | 4β+α conformation (2LHD) | 1–56 |
+| **GB98** | 3α conformation (2LHC) | 4β+α conformation (2LHD) | S1: 9–52; S2: 1–56 |
 | **GLP1R** | Inactive (6LN2) | Active (6X18) | 317–345 |
 | **HRAS** | Active (5P21) | Inactive (4Q21) | 57–75 |
 | **KAD_ECOLI** | Ligand-bound / closed (1AKE) | Apo / open (4AKE) | 1–214 |
 | **KaiB** | Ground state (2QKE) | Fold-switch state (5JYT) | 1–91 |
 | **MurJ** | Inward-open (6NC7) | Outward-facing (6NC9) | 3–471 |
 | **PPAC** | Closed (2HAW) | Open (1K23) | 2–308 |
-| **RfaH** | α-helical hairpin (5OND) | β-barrel (2LCL) | 118–155 |
-| **T1214** | PQQ-bound state | Apo state | full chain |
+| **RfaH** | α-helical hairpin (5OND) | β-barrel (2LCL) | S1: 1–97 and 118–155; S2: 118–155 |
+| **T1214** | PQQ-bound state | Apo state | mobile loops 450–472 and 504–519 |
 | **XCL1** | Dimeric (2JP1) | Monomeric (2HDM) | 8–52 |
 | **pfMATE** | Inward-facing (6FHZ) | Outward-facing (6HFB) | 17–456 |
 
@@ -53,23 +56,32 @@ rather than deposited PDB entries.)
 
 ```
 AF_ClaSeq_Benchmark/
-├── configs/per_case/<case>.yaml   # one config per case (relative paths; see "Configuration")
-├── scripts/                       # analysis pipeline (RMSD, Rama-Z, plotting)
-├── setup/                         # per-method installation scripts
-└── results/                       # tracked analysis outputs (CSVs + figures)
-    ├── <case>/
-    │   ├── rmsd_scores.csv         # Cα-RMSD of every structure to both states
-    │   ├── rama_scores.csv         # per-structure Ramachandran / Rama-Z
-    │   ├── summary.md              # per-case summary table
-    │   └── plots/*.png             # per-case figures (scatter, overlay, violins, Rama)
-    └── all_combined/
-        ├── plot_scatter_grid.py    # builds the master figure
-        └── scatter_panels_grid.{png,pdf}   # combined 7-method × 14-case grid
+├── configs/                       # public scientific settings and cutoffs
+├── docs/                          # reproduction, data, schema, HPC, and provenance guides
+├── environments/                  # analysis and CCTBX Conda specifications
+├── manifests/                     # checksums and release inventories
+├── scripts/                       # reusable analysis and rendering programs
+├── setup/                         # pinned per-method installation scripts
+├── tools/                         # release validation and migration utilities
+├── tests/                         # lightweight validation tests
+├── results/                       # tracked, publication-ready derived outputs
+│   ├── <case>/
+│   │   ├── rmsd_scores.csv         # Cα-RMSD of every released structure to both states
+│   │   ├── rama_scores.csv         # released protocol-sample Rama metrics
+│   │   ├── summary.md              # per-case summary table
+│   │   └── plots/*.png             # per-case figures (scatter, overlay, violins, Rama)
+│   └── all_combined/
+│       ├── recovery_benchmark*.{csv,md}
+│       ├── recovery_passed_structures.csv.gz
+│       ├── Supplementary_*.{docx,pdf,md}
+│       └── scatter_panels_grid.{png,pdf}
+├── raw_data/                      # ignored coordinates/inputs; external archive
+└── run_records/                   # ignored full logs, jobs, candidates, and snapshots
 ```
 
-The per-structure **CSV spreadsheets** and **all figures** (per-case plus the combined grid)
-are tracked in this repository and can be inspected directly. The large raw structure
-ensembles are **not** tracked (see [Data availability](#data-availability)).
+The per-structure **CSV spreadsheets**, calculated aggregate metrics, and **all figures and
+tables** are tracked in this repository and can be inspected directly. The large raw
+structure ensembles are **not** tracked (see [Data availability](#data-availability)).
 
 ### Figures
 
@@ -93,17 +105,22 @@ cat results/KaiB/summary.md
 python scripts/plot_landscape.py configs/per_case/KaiB.yaml
 
 # Regenerate the combined 7×14 grid
-python results/all_combined/plot_scatter_grid.py
+python scripts/plot_scatter_grid.py
 ```
 
 ### Option B — reproduce from scratch (requires CUDA GPUs)
 
-**1. Install the prediction methods.** A driver script installs all of the open-source
-methods into a target directory:
+**1. Install the prediction methods.** A driver script installs the automated
+open-source method checkouts and their repository-local prefix environments:
 
 ```bash
-bash setup/install_all.sh ./packages
+bash setup/install_all.sh
 ```
+
+The defaults are the ignored `packages/<method>/` and `envs/<method>/` paths
+used by the public configs. ColabFold, CCTBX, and AlphaFold3 require separate
+installation and data/license steps; see `setup/README.md` before submitting
+prediction jobs.
 
 The methods are cloned at the following pinned commits:
 
@@ -122,11 +139,11 @@ https://github.com/enmingxing244/AF_ClaSeq.
 
 **2. Configure paths.** The configs ship with relative paths and placeholders. For each
 `configs/per_case/<case>.yaml`, provide:
-- `inputs/<case>/` — input FASTA and MSA (`.a3m`)
-- `references/<case>/` — the two reference-state PDBs
-- `raw_data/<case>/` — the per-method predicted ensembles (downloaded; see below)
-- replace the `/path/to/...` conda-env / package placeholders and `YOUR_SLURM_ACCOUNT`
-  with your own values
+- `raw_data/<case>/inputs/` — input FASTA and MSA (`.a3m`)
+- `raw_data/references/<case>/` — the two processed reference-state PDBs
+- `raw_data/<case>/<method>/` — the per-method predicted ensembles
+- copy a case YAML into `configs/local/per_case/` and resolve local environment,
+  package, data, and scheduler values there; that directory is ignored by Git
 
 **3. Run the analysis** (paths are resolved relative to the repository root):
 
@@ -139,7 +156,7 @@ python scripts/compute_rama_z.py configs/per_case/<case>.yaml --workers 32
 
 # Per-case figures + summary, then the combined grid
 python scripts/plot_landscape.py configs/per_case/<case>.yaml
-python results/all_combined/plot_scatter_grid.py
+python scripts/plot_scatter_grid.py
 ```
 
 | Step | Script | Output |
@@ -147,17 +164,24 @@ python results/all_combined/plot_scatter_grid.py
 | RMSD | `scripts/compute_rmsd.py` | `results/<case>/rmsd_scores.csv` |
 | Rama-Z | `scripts/compute_rama_z.py` | `results/<case>/rama_scores.csv` |
 | Per-case plots | `scripts/plot_landscape.py` | `results/<case>/plots/*.png`, `summary.md` |
-| Combined grid | `results/all_combined/plot_scatter_grid.py` | `results/all_combined/scatter_panels_grid.{png,pdf}` |
+| Combined grid | `scripts/plot_scatter_grid.py` | `results/all_combined/scatter_panels_grid.{png,pdf}` |
 
 ## Data availability
 
 - **Analysis results** — per-structure CSV spreadsheets and all figures are included in this
   repository under `results/`.
-- **Raw structure ensembles** — the predicted PDB/XTC ensembles for every method (tens of GB)
-  are hosted externally (Google Drive; link to be added). Download and unpack them into
-  `raw_data/<case>/` to reproduce the analysis.
-- **Reference structures** — the deposited PDB entries listed in the
-  [Benchmark cases](#benchmark-cases) table.
+- **Raw structure ensembles** — the predicted PDB/CIF/XTC ensembles for every method (tens
+  of GB) are retained under the ignored `raw_data/` boundary and are planned for a separate
+  external archive (for example, Google Drive). No download URL is claimed yet.
+- **Reference structures and input alignments** — retained under the same ignored boundary.
+  Processed references are listed by checksum in `manifests/reference_structures.csv`;
+  inputs will be covered by the future external-archive manifest. Deposited source
+  identifiers are shown in the [Benchmark cases](#benchmark-cases) table.
+
+See [docs/data-availability.md](docs/data-availability.md) for the public/private
+boundary and [docs/reproduction.md](docs/reproduction.md) for staged reproduction
+instructions. Run `python3 -B tools/validate_public_release.py` before publishing
+an updated result set.
 
 ## References
 

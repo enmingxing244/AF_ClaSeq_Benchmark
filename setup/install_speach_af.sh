@@ -1,10 +1,17 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Install SPEACH_AF (Stein & Mchaourab, PLoS Comput Biol 2022)
 # Pinned commit: 1287757bd7b67b4225071844ecb2e37e0b1c5cf7
-set -e
+set -euo pipefail
 
-TARGET_DIR="${1:-./packages}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+TARGET_DIR="${1:-$REPO_ROOT/packages}"
+ENV_ROOT="${2:-$REPO_ROOT/envs}"
 REPO_DIR="$TARGET_DIR/SPEACH_AF"
+ENV_PREFIX="$ENV_ROOT/speach_af"
+COLABFOLD_PREFIX="$ENV_ROOT/colabfold"
+
+mkdir -p "$TARGET_DIR" "$ENV_ROOT"
 
 echo "=== Installing SPEACH_AF ==="
 echo "Target: $REPO_DIR"
@@ -18,15 +25,20 @@ else
     cd -
 fi
 
-echo "Creating conda environment 'speach_af'..."
-conda create -n speach_af python=3.9 -y
+if [ -d "$ENV_PREFIX/conda-meta" ]; then
+    echo "Conda environment already exists: $ENV_PREFIX"
+else
+    echo "Creating conda environment at $ENV_PREFIX..."
+    conda create --prefix "$ENV_PREFIX" python=3.9 -y
+fi
 eval "$(conda shell.bash hook)"
-conda activate speach_af
+conda activate "$ENV_PREFIX"
 
 pip install biopython numpy
 
 echo "SPEACH_AF also requires ColabFold for structure prediction."
-echo "Install ColabFold separately: conda create -n colabfold && conda activate colabfold && pip install colabfold"
+echo "Install and validate ColabFold separately at: $COLABFOLD_PREFIX"
+echo "See setup/README.md; this script does not install ColabFold or its databases."
 
 echo "=== SPEACH_AF installation complete ==="
-echo "Activate with: conda activate speach_af"
+echo "Activate with: conda activate $ENV_PREFIX"

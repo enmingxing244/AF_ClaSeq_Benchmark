@@ -28,7 +28,7 @@ def extract_frames(raw_dir, output_dir):
             n_frames = len(u.trajectory)
             print(f"Extracting {n_frames} frames from {xtc_file}")
             for i, ts in enumerate(u.trajectory):
-                out_path = os.path.join(output_dir, f"bioemu_sample_{i:04d}.pdb")
+                out_path = os.path.join(output_dir, f"bioemu_frame_{i:05d}.pdb")
                 u.atoms.write(out_path)
             print(f"Extracted {n_frames} PDB files to {output_dir}")
             return
@@ -42,7 +42,7 @@ def extract_frames(raw_dir, output_dir):
     print(f"Extracting {n_frames} frames from {xtc_file}")
 
     for i in range(n_frames):
-        out_path = os.path.join(output_dir, f"bioemu_sample_{i:04d}.pdb")
+        out_path = os.path.join(output_dir, f"bioemu_frame_{i:05d}.pdb")
         traj[i].save_pdb(out_path)
 
     print(f"Extracted {n_frames} PDB files to {output_dir}")

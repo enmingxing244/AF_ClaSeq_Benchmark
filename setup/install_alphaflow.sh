@@ -1,10 +1,16 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Install AlphaFlow (Jing et al., ICML 2024)
 # Pinned commit: 0408d7c89dac444a43a9089d7427ce470b0a5e67
-set -e
+set -euo pipefail
 
-TARGET_DIR="${1:-./packages}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+TARGET_DIR="${1:-$REPO_ROOT/packages}"
+ENV_ROOT="${2:-$REPO_ROOT/envs}"
 REPO_DIR="$TARGET_DIR/alphaflow"
+ENV_PREFIX="$ENV_ROOT/alphaflow"
+
+mkdir -p "$TARGET_DIR" "$ENV_ROOT"
 
 echo "=== Installing AlphaFlow ==="
 echo "Target: $REPO_DIR"
@@ -18,10 +24,14 @@ else
     cd -
 fi
 
-echo "Creating conda environment 'alphaflow'..."
-conda create -n alphaflow python=3.9 -y
+if [ -d "$ENV_PREFIX/conda-meta" ]; then
+    echo "Conda environment already exists: $ENV_PREFIX"
+else
+    echo "Creating conda environment at $ENV_PREFIX..."
+    conda create --prefix "$ENV_PREFIX" python=3.9 -y
+fi
 eval "$(conda shell.bash hook)"
-conda activate alphaflow
+conda activate "$ENV_PREFIX"
 
 cd "$REPO_DIR"
 pip install -e .
@@ -47,5 +57,5 @@ fi
 cd -
 
 echo "=== AlphaFlow installation complete ==="
-echo "Activate with: conda activate alphaflow"
+echo "Activate with: conda activate $ENV_PREFIX"
 echo "Weights: $REPO_DIR/weights/"

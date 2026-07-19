@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "af-claseq-benchmark"
+version = "0.1.0"
+description = "Analysis and reporting tools for the AF-ClaSeq conformational-state benchmark"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Enming Xing" },
+]
+dependencies = [
+  "biopython>=1.81,<2",
+  "matplotlib>=3.7,<4",
+  "numpy>=1.24,<3",
+  "pandas>=2.0,<3",
+  "PyYAML>=6,<7",
+  "tabulate>=0.9,<1",
+]
+
+[project.optional-dependencies]
+# Needed only when BioEmu XTC trajectories are read or extracted.
+trajectory = [
+  "mdtraj>=1.9,<2",
+]
+# CCTBX is intentionally installed through Conda; see environments/cctbx.yml.
+# This empty extra documents that it is not available as a supported PyPI
+# dependency for this workflow.
+rama = []
+documents = [
+  "reportlab>=4,<5",
+]
+dev = [
+  "pytest>=8,<9",
+]
+
+[project.urls]
+Repository = "https://github.com/enmingxing244/AF_ClaSeq_Benchmark"
+
+# The current repository exposes command-line scripts rather than an importable
+# package. Disabling automatic package discovery lets this metadata file serve
+# as the supported analysis-dependency entry point without packaging raw data,
+# results, or utility directories by accident.
+[tool.setuptools]
+py-modules = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

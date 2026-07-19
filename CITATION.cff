@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: >-
+  If you use this benchmark, please cite the benchmark repository and the
+  original publications for every prediction method whose results you use.
+title: "AF_ClaSeq Benchmark"
+type: software
+authors:
+  - family-names: Xing
+    given-names: Enming
+repository-code: "https://github.com/enmingxing244/AF_ClaSeq_Benchmark"
+url: "https://github.com/enmingxing244/AF_ClaSeq_Benchmark"
+license: MIT
+abstract: >-
+  Analysis and reporting workflow for comparing conformational-state recovery
+  across AF-ClaSeq and six alternative protein-structure ensemble methods on
+  fourteen two-state benchmark systems.
+keywords:
+  - protein structure prediction
+  - conformational ensembles
+  - benchmark
+  - RMSD
+  - Ramachandran analysis
