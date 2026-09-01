@@ -15,9 +15,10 @@ logical key and a coordinate or trajectory-frame checksum.
 The per-case files in `manifests/structures/` map every public
 `(case, method, structure_id)` to the exact case-relative logical source locator
 used to derive the identifier. Exact local paths belong only in the private
-provenance ledger. Their `source_sha256` values are intentionally empty until
-the external raw-data archive is packaged; archive-object checksums must be
-added before claiming coordinate-level reproducibility.
+provenance ledger. Their `source_sha256` values are intentionally empty in the
+Git-side logical-ID schema. The external v1 deposit provides those hashes in
+`SOURCE_INVENTORY.tsv.gz`, while `PLOTTED_SOURCE_MAP.tsv.gz` joins each final
+plotted key to its archive-relative object and SHA-256.
 
 Legacy Rama tables used a basename/path field that was neither consistently
 private nor unique. The release schema uses the same deterministic
@@ -46,7 +47,7 @@ af_cluster
 | `method` | string | Canonical method or AF-ClaSeq series key. |
 | `structure_id` | string | Identifier used by the public per-structure result tables. |
 | `logical_source_locator` | string | Path-safe, case-relative archive key used to derive the identifier. |
-| `source_sha256` | string | SHA-256 of the released coordinate or trajectory source object; blank pending external archive packaging. |
+| `source_sha256` | string | Intentionally blank in this logical-ID manifest; released-object SHA-256 values are provided by the external v1 inventory and plotted-source map. |
 
 `tools/build_structure_manifests.py --check` verifies one-to-one coverage of the
 public RMSD keys, rejects absolute or parent-traversing locators, and regenerates
@@ -90,70 +91,29 @@ This is a derived human-readable table. For every method/series it reports the
 row count, best and mean RMSD to both references, and available average Rama
 metrics. It is not the primary machine-readable source.
 
-## Combined recovery tables
+## Canonical combined landscape inputs
 
-`results/all_combined/recovery_benchmark_by_series.csv` retains separate
-AF-ClaSeq pure-state series. `recovery_benchmark_by_method.csv` presents one row
-per displayed method and case. Important columns are:
+`results/all_combined/conformational_landscape_plotted_points.csv.gz` freezes
+every finite point in the accepted 7-method × 14-case figure. Its columns record
+the case, source method/series, stable `structure_id`, and the two plotted RMSDs.
+`panel_point_counts.tsv` records the corresponding panel totals.
 
-| Column | Meaning |
-|---|---|
-| `case`, `entry`, `display_name` | Stable case/method keys and publication label. |
-| `state1`, `state2` | Reference-state labels. |
-| `cutoff_A` | Case-specific recovery cutoff in ångströms. |
-| `n_generated` | General ensemble count; retained for compatibility. |
-| `state1_n_generated`, `state2_n_generated` | Denominators used for each state's recovery rate. |
-| `best_rmsd_state1_A`, `best_rmsd_state2_A` | Best observed Cα RMSD to each reference. |
-| `state1_pass_n`, `state2_pass_n` | Structures at or below the cutoff. |
-| `state1_success_rate_pct`, `state2_success_rate_pct` | `100 * pass_n / state_n_generated`. |
-| `state1_mean_abs_rama_z`, `state2_mean_abs_rama_z` | Mean whole-structure `abs(Rama-Z)` among recovered structures. |
-| `state1_rama_status`, `state2_rama_status` | `complete`, `no_hits`, or `unavailable_source`. |
-| `both_states_recovered` | `Yes` only when both state hit counts are positive. |
-
-For AF-ClaSeq, State 1 recovery uses the size of the Pure State 1 ensemble and
-State 2 recovery uses the size of the Pure State 2 ensemble. The two independently
-generated ensembles must never be summed into one denominator.
-
-The recovery cutoff is defined by `tau_case = min(5.0 Å, D12 / 2)`. If directional
-reference-to-reference RMSDs differ because state-specific alignment or
-evaluation definitions differ, the smaller directional value is used for `D12`.
-Exact stored cutoffs are in `configs/recovery_cutoffs.yaml`.
-
-`recovery_benchmark_table.csv` is the formatted publication view. Its `n/N (%)`
-cells are display strings derived from the numeric method table and should not be
-used as the primary calculation source.
-
-## `results/all_combined/recovery_passed_structures.csv.gz`
-
-This gzip-compressed CSV is the public hit-level audit ledger. It contains one
-row for every recovery-series structure that passes at least one case-specific
-state cutoff.
-
-| Column | Meaning |
-|---|---|
-| `case` | Canonical benchmark case. |
-| `series` | Display series (`BioEmu`, `AlphaFlow`, `Cfold`, `SPEACH_AF`, `AlphaFold3`, `AF_Cluster`, or one of the two AF-ClaSeq pure-state series). |
-| `structure_id` | Path-safe identifier shared with the case RMSD table. |
-| `cutoff_A` | Case-specific cutoff in ångströms. |
-| `rmsd_state1`, `rmsd_state2` | Cα RMSDs copied from the public case RMSD table. |
-| `passes_state1`, `passes_state2` | Boolean results of `RMSD <= cutoff_A`; at least one is true. |
-| `rama_z_whole`, `rama_z_abs` | Whole-structure Rama-Z and its absolute value. Blank only when the source coordinate was unavailable. |
-| `rama_source` | `existing`, `recomputed`, or `unavailable_source`. |
-
-Keys are unique by `(case, series, structure_id)`. Conventional-method recovery
-rows roll up directly by state. For the displayed AF-ClaSeq method, State 1 rolls
-up only the Pure State 1 series and State 2 only the Pure State 2 series, matching
-the state-specific denominator policy above. The public-release validator checks
-exact RMSD-hit coverage and independently recomputes the aggregate recovery
-counts, Rama statuses, and mean `|Rama-Z|` values from this ledger.
+GB98 AF-ClaSeq uses the predefined seed IDs 0–7 for each targeted state.
+`gb98_seed_0_7_selection_ledger.tsv` records all 170 reviewed candidates and the
+80 selected structures without publishing local source paths. The builder
+validates this ledger against the public per-case RMSD table before plotting.
 
 ## Plot and document products
 
 - `results/<case>/plots/*.png`: per-case visualizations derived from the two
   per-structure CSV files;
-- `results/all_combined/scatter_panels_grid.{png,pdf}`: combined landscape;
-- `results/all_combined/*.md`: human-readable tables, legends, and audits; and
-- selected `*.docx` and `*.pdf`: manuscript-ready supplementary tables.
+- `results/all_combined/conformational_landscape_final_8seed_600dpi.png` and
+  `conformational_landscape_final_8seed.pdf`: canonical combined landscape;
+- `results/all_combined/conformational_landscape_plotted_points.csv.gz` and
+  `figure_audit.{json,md}`: exact plotted-point freeze and figure audits;
+- `results/all_combined/figure_caption.md`: accepted figure caption; and
+- `results/all_combined/Supplementary_Table_1_CALM_corrected_clean.docx`:
+  manuscript-ready final supplementary table.
 
 Every released binary product should be accompanied by the producing script,
 input-table hashes, command, software environment, and output checksum in the

@@ -45,16 +45,21 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_config(case: str) -> tuple[Path, dict]:
-    path = REPO / "configs" / "per_case" / f"{case}.yaml"
+def load_config(case: str, config_path: Path | None = None) -> tuple[Path, dict]:
+    path = config_path or REPO / "configs" / "per_case" / f"{case}.yaml"
     with path.open() as handle:
-        return path, yaml.safe_load(handle)
+        cfg = yaml.safe_load(handle)
+    if cfg.get("case_name") != case:
+        raise ValueError(
+            f"requested case {case!r} does not match config case_name "
+            f"{cfg.get('case_name')!r}"
+        )
+    return path, cfg
 
 
 def source_files(
-    case: str, expected_count: int
+    case: str, expected_count: int, cfg: dict
 ) -> tuple[dict[str, list[Path]], dict[str, Path]]:
-    _, cfg = load_config(case)
     mapping = {
         "af_claseq_pure_s1": Path(cfg["af_claseq"]["pure_pred_state1"]),
         "af_claseq_pure_s2": Path(cfg["af_claseq"]["pure_pred_state2"]),
@@ -99,15 +104,23 @@ def validate_candidate_keys(frame: pd.DataFrame, expected_count: int, label: str
         raise RuntimeError(f"{label}: missing source PDBs: {missing[:5]}")
 
 
-def compute_rmsd(case: str, work_dir: Path, expected_count: int, workers: int) -> None:
+def compute_rmsd(
+    case: str,
+    work_dir: Path,
+    expected_count: int,
+    workers: int,
+    config_path: Path | None = None,
+) -> None:
     sys.path.insert(0, str(REPO / "scripts"))
-    from compute_rmsd import _extract_indices, _parallel_compute
+    from compute_rmsd import _get_ref_config, _parallel_compute
     from structure_ids import assign_structure_ids
 
-    _, cfg = load_config(case)
-    sources, source_roots = source_files(case, expected_count)
-    ref1 = cfg["references"]["state1"]
-    ref2 = cfg["references"]["state2"]
+    _, cfg = load_config(case, config_path)
+    sources, source_roots = source_files(case, expected_count, cfg)
+    (ref1_path, ref1_chain, sup1, rmsd1,
+     target_sup1, target_rmsd1) = _get_ref_config(cfg, "state1")
+    (ref2_path, ref2_chain, sup2, rmsd2,
+     target_sup2, target_rmsd2) = _get_ref_config(cfg, "state2")
     target_chain = cfg.get("af_claseq", {}).get("chain_id", "A")
     tasks = []
     for method in PURE_METHODS:
@@ -118,22 +131,26 @@ def compute_rmsd(case: str, work_dir: Path, expected_count: int, workers: int) -
             tasks.append((
                 str(pdb),
                 str(
-                    Path(ref1["pdb"])
-                    if Path(ref1["pdb"]).is_absolute()
-                    else REPO / ref1["pdb"]
+                    Path(ref1_path)
+                    if Path(ref1_path).is_absolute()
+                    else REPO / ref1_path
                 ),
                 str(
-                    Path(ref2["pdb"])
-                    if Path(ref2["pdb"]).is_absolute()
-                    else REPO / ref2["pdb"]
+                    Path(ref2_path)
+                    if Path(ref2_path).is_absolute()
+                    else REPO / ref2_path
                 ),
-                _extract_indices(ref1["superposition_indices"]),
-                _extract_indices(ref1["rmsd_indices"]),
-                _extract_indices(ref2["superposition_indices"]),
-                _extract_indices(ref2["rmsd_indices"]),
-                ref1.get("chain_id", "A"),
-                ref2.get("chain_id", "A"),
+                sup1,
+                rmsd1,
+                sup2,
+                rmsd2,
+                ref1_chain,
+                ref2_chain,
                 target_chain,
+                target_sup1,
+                target_rmsd1,
+                target_sup2,
+                target_rmsd2,
                 method,
                 identifiers[str(pdb)],
             ))
@@ -320,6 +337,12 @@ def parse_args() -> argparse.Namespace:
         sub.add_argument("--expected-count", type=int, default=40)
         if command != "apply":
             sub.add_argument("--workers", type=int, default=8)
+        if command == "compute-rmsd":
+            sub.add_argument(
+                "--config",
+                type=Path,
+                help="resolved case YAML (default: configs/per_case/<case>.yaml)",
+            )
     return parser.parse_args()
 
 
@@ -328,7 +351,13 @@ def main() -> None:
     if args.expected_count <= 0:
         raise ValueError("--expected-count must be positive")
     if args.command == "compute-rmsd":
-        compute_rmsd(args.case, args.work_dir, args.expected_count, args.workers)
+        compute_rmsd(
+            args.case,
+            args.work_dir,
+            args.expected_count,
+            args.workers,
+            args.config,
+        )
     elif args.command == "compute-rama":
         compute_rama(args.case, args.work_dir, args.expected_count, args.workers)
     else:

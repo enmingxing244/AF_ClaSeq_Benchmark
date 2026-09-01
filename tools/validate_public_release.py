@@ -518,11 +518,6 @@ class PublicReleaseValidator:
     def _validate_recovery_table(self) -> None:
         path = self.root / "results" / "all_combined" / "recovery_benchmark_by_method.csv"
         if not path.exists():
-            self.warning(
-                "RECOVERY_TABLE_MISSING",
-                path,
-                "method-level recovery table is optional, but was not found",
-            )
             return
 
         try:
@@ -757,11 +752,6 @@ class PublicReleaseValidator:
             / "recovery_passed_structures.csv.gz"
         )
         if not path.is_file():
-            self.artifact_issue(
-                "RECOVERY_DETAILS_MISSING",
-                path,
-                "optional public hit-level recovery ledger is absent",
-            )
             return
 
         try:
@@ -1086,6 +1076,10 @@ class PublicReleaseValidator:
         results = self.root / "results"
         if not results.is_dir():
             return
+        self_contained_figure_scripts = {
+            Path("all_combined/build_final_8seed_figure.py"),
+            Path("all_combined/relabel_final_figure.py"),
+        }
         for path in results.rglob("*"):
             if not path.is_file():
                 continue
@@ -1112,7 +1106,7 @@ class PublicReleaseValidator:
                     ", ".join(sorted(set(reasons)))
                     + "; preserve this under ignored run_records/ instead",
                 )
-            elif path.suffix.lower() == ".py":
+            elif path.suffix.lower() == ".py" and relative not in self_contained_figure_scripts:
                 self.warning(
                     "RESULTS_SOURCE_CODE",
                     path,
@@ -1219,10 +1213,15 @@ class PublicReleaseValidator:
 
         combined = self.root / "results" / "all_combined"
         for name in (
-            "scatter_panels_grid.png",
-            "scatter_panels_grid.pdf",
-            "recovery_benchmark_table.csv",
-            "recovery_benchmark_table.md",
+            "conformational_landscape_final_8seed_600dpi.png",
+            "conformational_landscape_final_8seed.pdf",
+            "conformational_landscape_plotted_points.csv.gz",
+            "figure_audit.json",
+            "figure_audit.md",
+            "panel_point_counts.tsv",
+            "gb98_seed_0_7_selection_ledger.tsv",
+            "release_input_freeze.tsv",
+            "SHA256SUMS",
         ):
             path = combined / name
             if not path.is_file():
@@ -1233,17 +1232,12 @@ class PublicReleaseValidator:
                 )
 
         if combined.is_dir():
-            if not any(combined.glob("Supplementary_Table*.docx")):
+            final_table = combined / "Supplementary_Table_1_CALM_corrected_clean.docx"
+            if not final_table.is_file():
                 self.artifact_issue(
                     "TABLE_DOCX_MISSING",
-                    combined,
-                    "no optional supplementary-table DOCX was found",
-                )
-            if not any(combined.glob("Supplementary_Table*.pdf")):
-                self.artifact_issue(
-                    "TABLE_PDF_MISSING",
-                    combined,
-                    "no optional supplementary-table PDF was found",
+                    final_table,
+                    "final CALM-corrected supplementary-table DOCX is absent",
                 )
 
 

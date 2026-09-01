@@ -7,9 +7,7 @@ reflects each method's best-documented performance.
 
 For each method, every released prediction is scored by **Cα-RMSD** to two reference states.
 **Ramachandran quality** (CCTBX `ramalyze` + Rama-Z) is reported for the released protocol
-sample. A separate hit-level audit records the quality calculation—or an explicit
-source-unavailable status—for every recovered structure considered in the aggregate
-statistics. The headline result is a conformational-landscape scatter (RMSD→state 1 vs
+sample. The headline result is a conformational-landscape scatter (RMSD→state 1 vs
 RMSD→state 2) per method per case.
 
 ## Methods
@@ -24,8 +22,7 @@ RMSD→state 2) per method per case.
 | **AlphaFold3** | Sequence | 10 seeds × 5 diffusion samples | Abramson et al., *Nature* (2024) |
 | **AF-Cluster** | MSA | Sequence clustering + AlphaFold2 | Wayment-Steele et al., *Nature* (2024) |
 
-> See [References](#references) for full citations. Please confirm the AF_ClaSeq citation
-> (venue / year / DOI) against the primary publication before redistribution.
+> See [References](#references) and [`CITATION.cff`](CITATION.cff) for citation metadata.
 
 ## Benchmark cases
 
@@ -45,12 +42,13 @@ range used for RMSD evaluation:
 | **MurJ** | Inward-open (6NC7) | Outward-facing (6NC9) | 3–471 |
 | **PPAC** | Closed (2HAW) | Open (1K23) | 2–308 |
 | **RfaH** | α-helical hairpin (5OND) | β-barrel (2LCL) | S1: 1–97 and 118–155; S2: 118–155 |
-| **T1214** | PQQ-bound state | Apo state | mobile loops 450–472 and 504–519 |
+| **T1214** | PQQ-bound state (9C4O) | Apo state (6V81) | mobile loops 450–472 and 504–519 |
 | **XCL1** | Dimeric (2JP1) | Monomeric (2HDM) | 8–52 |
 | **pfMATE** | Inward-facing (6FHZ) | Outward-facing (6HFB) | 17–456 |
 
-(T1214 is a CASP15 fold-switch target; its reference states are provided as model coordinates
-rather than deposited PDB entries.)
+(T1214 is a CASP16 ensemble target. The benchmark scores the exact processed coordinates
+archived as `T1214v1.pdb` and `T1214v2.pdb`; their processing lineage and redistribution
+status remain documented release-review items.)
 
 ## What is in this repository
 
@@ -71,22 +69,28 @@ AF_ClaSeq_Benchmark/
 │   │   ├── summary.md              # per-case summary table
 │   │   └── plots/*.png             # per-case figures (scatter, overlay, violins, Rama)
 │   └── all_combined/
-│       ├── recovery_benchmark*.{csv,md}
-│       ├── recovery_passed_structures.csv.gz
-│       ├── Supplementary_*.{docx,pdf,md}
-│       └── scatter_panels_grid.{png,pdf}
+│       ├── Supplementary_Table_1_CALM_corrected_clean.docx
+│       ├── conformational_landscape_final_8seed.pdf
+│       ├── conformational_landscape_final_8seed_600dpi.png
+│       ├── conformational_landscape_plotted_points.csv.gz
+│       ├── figure_audit.{json,md}
+│       └── builder, input freeze, selection ledger, and checksums
 ├── raw_data/                      # ignored coordinates/inputs; external archive
-└── run_records/                   # ignored full logs, jobs, candidates, and snapshots
+├── run_records/                   # ignored full logs, jobs, candidates, and snapshots
+└── legacy/                        # ignored superseded artifacts, preserved locally
 ```
 
-The per-structure **CSV spreadsheets**, calculated aggregate metrics, and **all figures and
-tables** are tracked in this repository and can be inspected directly. The large raw
-structure ensembles are **not** tracked (see [Data availability](#data-availability)).
+The reviewed per-structure **CSV spreadsheets**, final figure package, and corrected
+supplementary table are tracked in this repository and can be inspected directly. The
+large raw structure ensembles are **not** tracked (see
+[Data availability](#data-availability)). Superseded trial artifacts are preserved only in
+the ignored local `legacy/` tree and are not part of the public release.
 
 ### Figures
 
-- **Combined landscape grid** — `results/all_combined/scatter_panels_grid.png` (and `.pdf`):
-  7 methods × 14 cases, each panel showing Cα-RMSD→state 1 vs →state 2.
+- **Canonical combined landscape** —
+  `results/all_combined/conformational_landscape_final_8seed_600dpi.png` (and `.pdf`):
+  7 methods × 14 cases, with GB98 using the predefined AF-ClaSeq seed set 0–7.
 - **Per-case figures** — `results/<case>/plots/`:
   `landscape_scatter_panels.png` (per-method panels), `landscape_overlay.png`
   (all methods overlaid), `rmsd_violins.png`, and `rama_comparison.png`.
@@ -104,8 +108,9 @@ cat results/KaiB/summary.md
 # Regenerate per-case figures from the tracked CSVs
 python scripts/plot_landscape.py configs/per_case/KaiB.yaml
 
-# Regenerate the combined 7×14 grid
-python scripts/plot_scatter_grid.py
+# Regenerate the reviewed combined 7×14 landscape package
+python results/all_combined/build_final_8seed_figure.py \
+  --output-dir results/all_combined
 ```
 
 ### Option B — reproduce from scratch (requires CUDA GPUs)
@@ -154,9 +159,10 @@ python scripts/compute_rmsd.py configs/per_case/<case>.yaml --workers 32
 # Ramachandran / Rama-Z (requires a CCTBX environment) → results/<case>/rama_scores.csv
 python scripts/compute_rama_z.py configs/per_case/<case>.yaml --workers 32
 
-# Per-case figures + summary, then the combined grid
+# Per-case figures + summary, then the canonical combined landscape
 python scripts/plot_landscape.py configs/per_case/<case>.yaml
-python scripts/plot_scatter_grid.py
+python results/all_combined/build_final_8seed_figure.py \
+  --output-dir results/all_combined
 ```
 
 | Step | Script | Output |
@@ -164,19 +170,26 @@ python scripts/plot_scatter_grid.py
 | RMSD | `scripts/compute_rmsd.py` | `results/<case>/rmsd_scores.csv` |
 | Rama-Z | `scripts/compute_rama_z.py` | `results/<case>/rama_scores.csv` |
 | Per-case plots | `scripts/plot_landscape.py` | `results/<case>/plots/*.png`, `summary.md` |
-| Combined grid | `scripts/plot_scatter_grid.py` | `results/all_combined/scatter_panels_grid.{png,pdf}` |
+| Combined landscape | `results/all_combined/build_final_8seed_figure.py` | `results/all_combined/conformational_landscape_final_8seed*` plus point freeze and audits |
 
 ## Data availability
 
 - **Analysis results** — per-structure CSV spreadsheets and all figures are included in this
   repository under `results/`.
-- **Raw structure ensembles** — the predicted PDB/CIF/XTC ensembles for every method (tens
-  of GB) are retained under the ignored `raw_data/` boundary and are planned for a separate
-  external archive (for example, Google Drive). No download URL is claimed yet.
-- **Reference structures and input alignments** — retained under the same ignored boundary.
-  Processed references are listed by checksum in `manifests/reference_structures.csv`;
-  inputs will be covered by the future external-archive manifest. Deposited source
-  identifiers are shown in the [Benchmark cases](#benchmark-cases) table.
+- **Raw structure ensembles** — download the versioned
+  [`AF_ClaSeq_Benchmark_raw_v1` archive from OSU OneDrive](https://buckeyemailosu-my.sharepoint.com/:f:/g/personal/xing_244_osu_edu/IgBlY7zViT3TRpNOvF4_v6BAAThg4OStQIr9NnHD8iZYhU4?e=PcWGqK).
+  The archive contains the predicted PDB/CIF/XTC ensembles for every method. After
+  downloading it, run `sha256sum -c SHA256SUMS` from the archive root before extraction.
+- **Reference structures and input alignments** — included in the same versioned archive.
+  Processed references are also listed by checksum in `manifests/reference_structures.csv`;
+  the archive-level `SOURCE_INVENTORY.tsv.gz` and `PLOTTED_SOURCE_MAP.tsv.gz` provide the
+  source-object inventory and the mapping from final plotted points to raw objects.
+  Deposited source identifiers are shown in the [Benchmark cases](#benchmark-cases) table.
+
+This is an owner-controlled deposit rather than a DOI-backed archival record. The OneDrive
+sharing link may require Microsoft or OSU authentication or owner approval, depending on
+the sharing settings. Availability does not relicense third-party content; review
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before redistribution.
 
 See [docs/data-availability.md](docs/data-availability.md) for the public/private
 boundary and [docs/reproduction.md](docs/reproduction.md) for staged reproduction

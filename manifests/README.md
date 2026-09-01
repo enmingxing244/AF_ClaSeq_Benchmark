@@ -31,12 +31,13 @@ python3 -B tools/build_structure_manifests.py --check
 ```
 
 The `source_sha256` field in the structure manifests is intentionally empty in
-this repository version. Coordinate and trajectory-object checksums will be
-filled from the immutable released objects when the external raw-data archive
-is packaged. Until then, the manifests provide complete key and logical-locator
-coverage but do not attest to coordinate-byte identity.
+this repository version because these Git-side files describe logical source
+identity rather than archive storage objects. The external v1 deposit's
+`SOURCE_INVENTORY.tsv.gz` contains the authoritative released-object hashes, and
+`PLOTTED_SOURCE_MAP.tsv.gz` joins every final plotted key to its archive-relative
+source path and SHA-256.
 
-The future external raw-data release should add a versioned archive manifest
-covering inputs and every method ensemble, with archive URLs/DOIs and checksums.
-Do not place absolute local paths, access tokens, or private download links in a
-public manifest.
+The versioned external release also provides `MANIFEST.tsv`, `SHA256SUMS`,
+`EXPECTED_COUNTS.tsv`, and `EXCLUSIONS.tsv` for the 14 case archives and the
+reference archive. Do not place absolute local paths, access tokens, or private
+download credentials in a public manifest.

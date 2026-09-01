@@ -173,11 +173,13 @@ def recompute_revised_rmsds(
     workers: int,
 ) -> pd.DataFrame:
     sys.path.insert(0, str(REPO / "scripts"))
-    from compute_rmsd import _extract_indices, _parallel_compute
+    from compute_rmsd import _get_ref_config, _parallel_compute
 
     cfg = read_yaml(REPO / "configs/per_case" / f"{case}.yaml")
-    ref1 = cfg["references"]["state1"]
-    ref2 = cfg["references"]["state2"]
+    (ref1_path, ref1_chain, sup1, rmsd1,
+     target_sup1, target_rmsd1) = _get_ref_config(cfg, "state1")
+    (ref2_path, ref2_chain, sup2, rmsd2,
+     target_sup2, target_rmsd2) = _get_ref_config(cfg, "state2")
 
     tasks = []
     for row in frame.itertuples(index=False):
@@ -186,15 +188,19 @@ def recompute_revised_rmsds(
             raise FileNotFoundError(f"{case}: source PDB not found: {path}")
         tasks.append((
             path,
-            ref1["pdb"],
-            ref2["pdb"],
-            _extract_indices(ref1["superposition_indices"]),
-            _extract_indices(ref1["rmsd_indices"]),
-            _extract_indices(ref2["superposition_indices"]),
-            _extract_indices(ref2["rmsd_indices"]),
-            ref1.get("chain_id", "A"),
-            ref2.get("chain_id", "A"),
+            ref1_path,
+            ref2_path,
+            sup1,
+            rmsd1,
+            sup2,
+            rmsd2,
+            ref1_chain,
+            ref2_chain,
             "A",
+            target_sup1,
+            target_rmsd1,
+            target_sup2,
+            target_rmsd2,
             row.method,
             row.structure_id,
         ))
@@ -739,6 +745,48 @@ def update_case_from_scored(case: str, scored_path: Path, output_dir: Path) -> N
     validate_summary_table(method_table, METHOD_ORDER, "method table")
     write_atomic_csv(series_table, series_path)
     write_atomic_csv(method_table, output_dir / "recovery_benchmark_by_method.csv")
+
+    # Keep the hit-level audit synchronized with the revised case summary.  The
+    # other cases are carried forward unchanged and in their existing order.
+    detail_path = output_dir / "recovery_passed_structures.csv.gz"
+    if detail_path.is_file():
+        existing_details = pd.read_csv(detail_path)
+        replacement = scored[scored["passes_state1"] | scored["passes_state2"]].copy()
+        replacement["series"] = replacement["method"].map(SERIES_LABELS)
+        replacement["rama_z_abs"] = replacement["rama_z_whole"].abs()
+        detail_columns = [
+            "case", "series", "structure_id", "cutoff_A", "rmsd_state1",
+            "rmsd_state2", "passes_state1", "passes_state2", "rama_z_whole",
+            "rama_z_abs", "rama_source",
+        ]
+        replacement = replacement[detail_columns]
+        if replacement["series"].isna().any():
+            raise RuntimeError(f"{case}: unrecognized series in scored details")
+        replacement = replacement.assign(
+            _series_rank=replacement["series"].map(
+                {SERIES_LABELS[name]: index for index, name in enumerate(SERIES)}
+            )
+        ).sort_values(["_series_rank", "structure_id"]).drop(columns="_series_rank")
+
+        detail_frames = []
+        for case_name in CASES:
+            if case_name == case:
+                detail_frames.append(replacement)
+            else:
+                detail_frames.append(existing_details[existing_details["case"] == case_name])
+        revised_details = pd.concat(detail_frames, ignore_index=True)
+        if set(revised_details["case"]) != set(CASES):
+            raise RuntimeError("Revised hit-level audit does not contain all benchmark cases")
+        temporary_details = detail_path.with_suffix(detail_path.suffix + ".tmp")
+        revised_details.to_csv(
+            temporary_details,
+            index=False,
+            compression="gzip",
+            float_format="%.6f",
+        )
+        os.replace(temporary_details, detail_path)
+        os.chmod(detail_path, 0o644)
+
     render_existing(output_dir)
     print(f"UPDATED {case} IN COMBINED RECOVERY TABLES FROM {scored_path}", flush=True)
 

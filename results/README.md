@@ -20,28 +20,24 @@ provenance manifest.
 
 ## Combined outputs
 
-`all_combined/` contains publication-ready aggregate CSV/Markdown tables, the
-portrait-Letter supplementary table in Word/PDF form, the Figure 10 legend, the
-sanitized AF-ClaSeq pure-ensemble audit, and the canonical combined PNG/PDF.
-Reusable code lives in `scripts/`, not beside these outputs.
+`all_combined/` contains the canonical 8-seed combined PNG/PDF, its exact
+145,172-point input freeze, selection ledger, panel counts, checksums, figure
+audit, caption, and the final CALM-corrected clean supplementary table. The
+figure builder and label-only revision script remain beside the products so the
+reviewed package is self-contained; general-purpose analysis utilities remain
+under `scripts/`.
 
-`recovery_passed_structures.csv.gz` is the path-safe, hit-level audit table for
-the recovery statistics. It includes every structure passing at least one state
-cutoff and every Rama-Z value used to compute the reported mean `|Rama-Z|` values.
-Together with the per-case RMSD CSVs, it makes the aggregate recovery counts and
-quality means independently recalculable without publishing coordinates.
+The per-case RMSD files retain the complete reviewed ensembles. For the final
+combined figure, GB98 AF-ClaSeq is restricted by the frozen ledger to seeds 0–7:
+five models per seed, or 40 unique structures for each targeted state. The
+other cases already use that same eight-seed basis.
 
-For AF-ClaSeq, State 1 and State 2 recovery rates use the sizes of their
-separately generated pure-state ensembles. A result such as 40 recovered of 40
-generated is therefore 100%, never 40 divided by a combined total of 80.
-
-Regenerate the public summaries with:
+Regenerate and verify the canonical combined package with:
 
 ```bash
-python scripts/build_rama_tables.py
-python scripts/plot_scatter_grid.py
-python scripts/build_recovery_benchmark.py render-existing
-python scripts/build_recovery_benchmark_docx.py
+python results/all_combined/build_final_8seed_figure.py \
+  --output-dir results/all_combined
+(cd results/all_combined && sha256sum -c SHA256SUMS)
 ```
 
 Validate the release boundary and table invariants with:

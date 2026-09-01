@@ -23,16 +23,18 @@ minimum, record:
 - a link between each public `structure_id` and a sanitized archive-relative
   source key.
 
-Fields that cannot be completed before the external archive is deposited should
-be marked explicitly as pending; they must not be guessed or silently omitted.
+Fields that remain unresolved after deposit must be marked explicitly as pending;
+they must not be guessed or silently omitted.
 
 The current `manifests/structures/<case>.csv` files provide the final item for
 every public RMSD row and can be checked with
 `python3 -B tools/build_structure_manifests.py --check`. Their `source_sha256`
-cells remain deliberately blank until the external raw-data archive is packaged.
-Accordingly, this release records deterministic logical identity but does not yet
-claim coordinate-byte identity; archive-object checksums must be populated and
-validated as part of that future packaging step.
+cells remain deliberately blank because these Git-side files define logical IDs,
+not archive storage objects. Authoritative object hashes are available in the
+external v1 deposit's `SOURCE_INVENTORY.tsv.gz`, and
+`PLOTTED_SOURCE_MAP.tsv.gz` joins every plotted `(case, method, structure_id)`
+key to its archive-relative object and SHA-256. Blank Git cells therefore do not
+mean that released-object hashes are unavailable.
 
 The public manifest must not contain home directories, HPC project paths,
 hostnames, scheduler accounts, credentials, private repository locations, or

@@ -1,0 +1,311 @@
+{
+  "status": "PASS",
+  "source_results_modified": false,
+  "plotted_points": 145172,
+  "finite_plotted_points": 145172,
+  "coordinates_outside_axes": 0,
+  "gb98_seed_selection": {
+    "basis": "Seeds 0-7 are the predefined eight-seed set used by all other AF-ClaSeq benchmark targeted ensembles.",
+    "identical_seed_set_for_both_targets": true,
+    "selected_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "per_target": {
+      "af_claseq_pure_s1": {
+        "selected_n": 40,
+        "models": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "seeds": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "unique_model_seed_pairs": 40,
+        "unique_coordinate_hashes": 40
+      },
+      "af_claseq_pure_s2": {
+        "selected_n": 40,
+        "models": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "seeds": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "unique_model_seed_pairs": 40,
+        "unique_coordinate_hashes": 40
+      }
+    }
+  },
+  "alphafold3_rows_per_case": {
+    "KAD_ECOLI": 50,
+    "ABL1": 50,
+    "GLP1R": 50,
+    "KaiB": 50,
+    "GB98": 50,
+    "AtaR": 50,
+    "HRAS": 50,
+    "PPAC": 50,
+    "CALM_BOVIN": 50,
+    "RfaH": 50,
+    "XCL1": 50,
+    "T1214": 50,
+    "MurJ": 50,
+    "pfMATE": 50
+  },
+  "method_order": [
+    "bioemu",
+    "alphaflow",
+    "cfold",
+    "speach_af",
+    "alphafold3",
+    "af_cluster",
+    "af_claseq_pure_s1",
+    "af_claseq_pure_s2"
+  ],
+  "method_colors": {
+    "bioemu": "#457B9D",
+    "alphaflow": "#2A9D8F",
+    "cfold": "#E9C46A",
+    "speach_af": "#F4A261",
+    "alphafold3": "#8338EC",
+    "af_cluster": "#264653",
+    "af_claseq_pure_s1": "#E63946",
+    "af_claseq_pure_s2": "#E63946"
+  },
+  "source_state_labels": {
+    "KAD_ECOLI": {
+      "state1": "Ligand bound state",
+      "state2": "Apo open state"
+    },
+    "ABL1": {
+      "state1": "Inactive state",
+      "state2": "Active state"
+    },
+    "GLP1R": {
+      "state1": "Inactive state",
+      "state2": "Active state"
+    },
+    "KaiB": {
+      "state1": "Ground state",
+      "state2": "Fold-switch state"
+    },
+    "GB98": {
+      "state1": "3α conformation",
+      "state2": "4β1α conformation"
+    },
+    "AtaR": {
+      "state1": "Neutralizing",
+      "state2": "Non-neutralizing state"
+    },
+    "HRAS": {
+      "state1": "Active state",
+      "state2": "Inactive state"
+    },
+    "PPAC": {
+      "state1": "Closed state",
+      "state2": "Open state"
+    },
+    "CALM_BOVIN": {
+      "state1": "Bound State",
+      "state2": "Apo State"
+    },
+    "RfaH": {
+      "state1": "α-helical hairpin state",
+      "state2": "β-barrel state"
+    },
+    "XCL1": {
+      "state1": "Dimeric state",
+      "state2": "Monomeric state"
+    },
+    "T1214": {
+      "state1": "PQQ-bound state",
+      "state2": "Apo state"
+    },
+    "MurJ": {
+      "state1": "Inward-open (6NC7)",
+      "state2": "Outward-facing (6NC9)"
+    },
+    "pfMATE": {
+      "state1": "Inward-facing (6FHZ)",
+      "state2": "Outward-facing (6HFB)"
+    }
+  },
+  "displayed_state_labels": {
+    "KAD_ECOLI": {
+      "state1": "Ligand bound state",
+      "state2": "Apo open state"
+    },
+    "ABL1": {
+      "state1": "Inactive state",
+      "state2": "Active state"
+    },
+    "GLP1R": {
+      "state1": "Inactive state",
+      "state2": "Active state"
+    },
+    "KaiB": {
+      "state1": "Ground state",
+      "state2": "Fold-switch state"
+    },
+    "GB98": {
+      "state1": "3α conformation",
+      "state2": "4β1α conformation"
+    },
+    "AtaR": {
+      "state1": "Neutralizing",
+      "state2": "Non-neutralizing state"
+    },
+    "HRAS": {
+      "state1": "Active state",
+      "state2": "Inactive state"
+    },
+    "PPAC": {
+      "state1": "Closed state",
+      "state2": "Open state"
+    },
+    "CALM_BOVIN": {
+      "state1": "Bound State",
+      "state2": "Apo State"
+    },
+    "RfaH": {
+      "state1": "α-helical hairpin state",
+      "state2": "β-barrel state"
+    },
+    "XCL1": {
+      "state1": "Dimeric state",
+      "state2": "Monomeric state"
+    },
+    "T1214": {
+      "state1": "PQQ-bound state",
+      "state2": "Apo state"
+    },
+    "MurJ": {
+      "state1": "Inward-open",
+      "state2": "Outward-facing"
+    },
+    "pfMATE": {
+      "state1": "Inward-facing",
+      "state2": "Outward-facing"
+    }
+  },
+  "display_only_state_label_adjustment": "PDB accession codes are omitted from the displayed MurJ and pfMATE labels; source/config strings are unchanged.",
+  "cutoff_lines_use_exact_A": {
+    "HRAS": 1.981316,
+    "KAD_ECOLI": 3.56535,
+    "GLP1R": 4.023758,
+    "T1214": 3.220327,
+    "pfMATE": 2.758509,
+    "RfaH": 4.973008,
+    "CALM_BOVIN": 5.0,
+    "PPAC": 5.0,
+    "XCL1": 4.099576,
+    "GB98": 4.546902,
+    "MurJ": 3.408284,
+    "KaiB": 4.126214,
+    "ABL1": 5.0,
+    "AtaR": 2.182803
+  },
+  "display_precision": "All displayed RMSD axis ticks and recovery cutoffs use x.xx A.",
+  "method_totals": {
+    "bioemu": 126904,
+    "alphaflow": 3500,
+    "cfold": 1444,
+    "speach_af": 4687,
+    "alphafold3": 700,
+    "af_cluster": 6817,
+    "af_claseq_pure_s1": 560,
+    "af_claseq_pure_s2": 560
+  },
+  "case_totals": {
+    "KAD_ECOLI": 10814,
+    "ABL1": 10301,
+    "GLP1R": 10632,
+    "KaiB": 10711,
+    "GB98": 8558,
+    "AtaR": 10369,
+    "HRAS": 11508,
+    "PPAC": 11043,
+    "CALM_BOVIN": 11464,
+    "RfaH": 7024,
+    "XCL1": 10708,
+    "T1214": 8704,
+    "MurJ": 11410,
+    "pfMATE": 11926
+  },
+  "case_axis_max_A": {
+    "KAD_ECOLI": 40.0,
+    "ABL1": 40.0,
+    "GLP1R": 35.0,
+    "KaiB": 25.0,
+    "GB98": 40.0,
+    "AtaR": 25.0,
+    "HRAS": 35.0,
+    "PPAC": 35.0,
+    "CALM_BOVIN": 30.0,
+    "RfaH": 35.0,
+    "XCL1": 30.0,
+    "T1214": 50.0,
+    "MurJ": 40.0,
+    "pfMATE": 30.0
+  },
+  "artifacts_sha256": {
+    "build_script": "42641f5438ffc191f075ec2a43ccd4bd509b3e713e74fa965b3a6b8784ab5741",
+    "plotted_points": "1d4dd31fb553fd00dd94584b6039ccb2a8eb9da1b86b6670fd846a806555a1a0",
+    "gb98_selection_ledger": "2a8b8405ee653a77bc8e47ffd95f1e71dfb327596c67eed62d31c2d9ecbd787d",
+    "release_input_freeze": "6f26156c99633f7e99d5b53110dd059016228ec25e8ea1f43c950b2572a008e7",
+    "panel_point_counts": "0fe4e40e754576da4678d09a38f17335d8b1c7228270d1e60ef92aff502a74a3",
+    "pdf": "b78c35bd2ec307e56cad75fd620981018b022c070f7be7df974c75364d6c7478",
+    "png_600dpi": "bada312fc6eca6b939bb904bfc7e2b16a61e892123a0b52b7be750c6197563de",
+    "relabel_script": "c19ccc8eddfc443a3d6d9e6f91d2ba15320719ec8ccb334a294daf6eacb377fb"
+  },
+  "displayed_case_labels": {
+    "KAD_ECOLI": "Adenylate kinase",
+    "ABL1": "ABL1",
+    "GLP1R": "GLP1R",
+    "KaiB": "KaiB",
+    "GB98": "GB98",
+    "AtaR": "AtaR",
+    "HRAS": "HRAS",
+    "PPAC": "PPAC",
+    "CALM_BOVIN": "Calmodulin",
+    "RfaH": "RfaH",
+    "XCL1": "XCL1",
+    "T1214": "T1214",
+    "MurJ": "MurJ",
+    "pfMATE": "pfMATE"
+  },
+  "display_only_case_label_adjustment": "KAD_ECOLI and CALM_BOVIN are displayed as Adenylate kinase and Calmodulin; internal identifiers and point data are unchanged.",
+  "label_only_revision": {
+    "source_pdf_sha256": "3d8befc252a557d5ce1d91cda45e5bf28d5085b46869c0091bc9ad450dad14c3",
+    "point_data_recomputed": false,
+    "structures_rescored": false
+  }
+}

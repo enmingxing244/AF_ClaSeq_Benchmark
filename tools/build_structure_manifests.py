@@ -6,9 +6,10 @@ and may contain absolute local paths.  This tool uses those paths only to
 reconstruct the logical locator that produced each deterministic public
 ``structure_id``.  It writes no local path and does not read coordinate files.
 
-Coordinate/trajectory checksums are intentionally left blank until the external
-raw-data archive is packaged.  At that point they can be populated from the
-released archive objects without changing the logical locator or structure ID.
+Coordinate/trajectory checksums are intentionally left blank in these Git-side
+logical-ID manifests.  The external v1 release records authoritative object
+hashes in ``SOURCE_INVENTORY.tsv.gz`` and joins plotted keys to them in
+``PLOTTED_SOURCE_MAP.tsv.gz``.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ OUTPUT_COLUMNS = (
     "source_sha256",
 )
 DEFAULT_PROVENANCE_ROOT = (
-    REPO / "run_records/organization_2026-07-18/identifier_migration"
+    REPO / "run_records/public_release_2026-09-01/identifier_migration"
 )
 DEFAULT_OUTPUT_ROOT = REPO / "manifests/structures"
 
@@ -164,7 +165,7 @@ def build_case_rows(
                     "method": method,
                     "structure_id": row["structure_id"],
                     "logical_source_locator": locator,
-                    # Deferred until archive packaging; see manifests/README.md.
+                    # Object hashes live in the external archive inventory.
                     "source_sha256": "",
                 }
             )

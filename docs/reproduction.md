@@ -7,7 +7,7 @@ levels. Choose the least expensive level that answers the scientific question.
 ## Repository conventions
 
 - `results/` contains public derived data: RMSD and Ramachandran CSV files,
-  aggregate metrics, Markdown summaries, plots, and publication tables.
+  Markdown summaries, per-case plots, and the canonical combined figure package.
 - `raw_data/` contains generated or downloaded structures and method work
   products, including PDB, CIF, XTC, confidence, feature, and checkpoint-derived
   scientific files. It is intentionally excluded from Git.
@@ -21,10 +21,11 @@ levels. Choose the least expensive level that answers the scientific question.
 - Run commands from the repository root. Several current scripts interpret
   relative paths against the current working directory.
 
-The external raw-data archive URL has not yet been assigned. Until a stable URL
-and checksum manifest are published, a clean clone can reproduce public-result
-plots and tables but cannot recompute every structure-level score from source
-coordinates.
+The versioned [`AF_ClaSeq_Benchmark_raw_v1` deposit is available from OSU
+OneDrive](https://buckeyemailosu-my.sharepoint.com/:f:/g/personal/xing_244_osu_edu/IgBlY7zViT3TRpNOvF4_v6BAAThg4OStQIr9NnHD8iZYhU4?e=PcWGqK).
+It is an owner-controlled deposit and may require Microsoft/OSU authentication
+or owner approval. Its `SHA256SUMS`, `MANIFEST.tsv`, `SOURCE_INVENTORY.tsv.gz`,
+and `PLOTTED_SOURCE_MAP.tsv.gz` provide package and source-object verification.
 
 ## Level 1: inspect and replot public results
 
@@ -43,28 +44,16 @@ Inspect a case and regenerate its plots:
 python scripts/plot_landscape.py configs/per_case/KaiB.yaml
 ```
 
-Regenerate the combined conformational-landscape figure:
+Regenerate the canonical combined conformational-landscape package:
 
 ```bash
-python scripts/plot_scatter_grid.py
+python results/all_combined/build_final_8seed_figure.py \
+  --output-dir results/all_combined
 ```
 
-The combined figure always includes the reviewed case-specific recovery cutoff
-lines so its canonical PNG/PDF cannot silently diverge from the figure legend.
-
-Validate and rerender the existing combined recovery tables from the public
-aggregate CSV files:
-
-```bash
-python scripts/build_recovery_benchmark.py render-existing
-```
-
-Create the portrait-Letter Word and PDF versions after installing Pandoc and
-Poppler as described in `environments/README.md`:
-
-```bash
-python scripts/build_recovery_benchmark_docx.py
-```
+The builder reads the tracked per-case RMSD tables and the sanitized frozen GB98
+selection ledger. It writes the canonical PNG/PDF, exact plotted-point freeze,
+panel counts, and machine-readable audit together.
 
 These commands write into `results/`. For a release audit, compare regenerated
 files with a clean checkout by table values and figure-generation metadata;
@@ -73,8 +62,15 @@ versions.
 
 ## Level 2: recompute RMSD and Rama-Z from archived structures
 
-Download the future raw-data release and verify every archive checksum before
-extraction. The expected top-level layout is:
+Download `AF_ClaSeq_Benchmark_raw_v1` from the link above and verify every
+archive checksum before extraction:
+
+```bash
+cd AF_ClaSeq_Benchmark_raw_v1
+sha256sum -c SHA256SUMS
+```
+
+The 15 compressed parts contain the following restored top-level layout:
 
 ```text
 raw_data/
@@ -115,9 +111,8 @@ python scripts/compute_rama_z.py configs/per_case/<case>.yaml --workers 32
 
 After both CSV files have been reviewed, regenerate the case plots and combined
 figure. The released `rama_scores.csv` files are protocol/sample tables and need
-not cover every RMSD row; the gzip-compressed recovery-hit ledger contains every
-Rama-Z value used in aggregate recovery means. A full raw-data recomputation may
-therefore expand the canonical Rama table. Never replace a public result solely
+not cover every RMSD row. A full raw-data recomputation may therefore expand the
+canonical Rama table. Never replace a public result solely
 because a command completed: first validate row counts, method labels, structure
 identifiers, finite-score counts, reference hashes, and summary metrics against
 the release manifest.
@@ -162,12 +157,11 @@ A reproducible release should pass all of the following checks:
 4. every released Rama row joins to exactly one RMSD row by case, method, and
    structure ID, with no duplicate keys;
 5. expected per-method counts and finite-value counts match the release record;
-6. state-specific recovery rates equal `100 * recovered / state denominator`;
-7. AF-ClaSeq Pure State 1 and Pure State 2 use their separate ensemble
-   denominators rather than a combined denominator;
-8. `both_states_recovered` agrees with the two state hit counts; and
-9. all figures, Markdown summaries, and publication tables are regenerated from
-   the reviewed public CSV files.
+6. the GB98 selection ledger contains exactly five models for each seed 0–7 and
+   each targeted state;
+7. the plotted-point freeze and panel-count ledger agree exactly;
+8. canonical package checksums verify; and
+9. the combined builder succeeds from a clean clone using only tracked files.
 
 See `output-schemas.md` for field definitions and `provenance.md` for the run
 records that should accompany these checks.

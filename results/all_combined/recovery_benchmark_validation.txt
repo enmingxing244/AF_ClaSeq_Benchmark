@@ -1,8 +1,0 @@
-method table: 98 rows; unique case/entry keys verified
-method table: state 1: no_hits=29, complete=69, unavailable_source=0
-method table: state 2: no_hits=14, complete=84, unavailable_source=0
-method table: both states recovered: Yes=58, No=40
-series table: 112 rows; unique case/entry keys verified
-series table: state 1: no_hits=42, complete=70, unavailable_source=0
-series table: state 2: no_hits=27, complete=85, unavailable_source=0
-series table: both states recovered: Yes=46, No=66

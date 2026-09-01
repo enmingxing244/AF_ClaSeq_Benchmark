@@ -104,25 +104,41 @@ def _resolve_chain(structure, chain_id):
     return None
 
 
-def _select_ref_and_tgt(ref_struct, ref_chain_id, tgt_ca_atoms, indices):
-    """Select matching CA atoms from reference (by resnum) and target (by position).
+def _select_ref_and_tgt(
+    ref_struct,
+    ref_chain_id,
+    tgt_ca_atoms,
+    reference_indices,
+    target_positions=None,
+):
+    """Select paired reference residue IDs and 1-based target positions.
 
-    Only uses indices that exist in the reference, ensuring equal-length output.
+    ``target_positions`` defaults to ``reference_indices`` for backward
+    compatibility.  Explicit target positions are needed when an experimental
+    reference omits N-terminal residues or otherwise uses numbering that does
+    not match the predicted full-length chain.
     """
+    if target_positions is None:
+        target_positions = reference_indices
+    if len(reference_indices) != len(target_positions):
+        raise ValueError(
+            "reference indices and target positions must have equal lengths "
+            f"({len(reference_indices)} != {len(target_positions)})"
+        )
     from Bio.PDB.Polypeptide import is_aa
     chain = _resolve_chain(ref_struct, ref_chain_id)
     if chain is None:
         return [], []
     ref_selected = []
     tgt_selected = []
-    for idx in indices:
+    for reference_index, target_position in zip(reference_indices, target_positions):
         try:
-            res = chain[(' ', idx, ' ')]
+            res = chain[(' ', reference_index, ' ')]
         except KeyError:
             continue
         if not (is_aa(res, standard=True) and res.has_id('CA')):
             continue
-        pos = idx - 1
+        pos = target_position - 1
         if 0 <= pos < len(tgt_ca_atoms):
             ref_selected.append(res['CA'])
             tgt_selected.append(tgt_ca_atoms[pos])
@@ -130,11 +146,14 @@ def _select_ref_and_tgt(ref_struct, ref_chain_id, tgt_ca_atoms, indices):
 
 
 def compute_ca_rmsd(target_pdb, reference_pdb, superposition_indices, rmsd_indices,
-                    ref_chain_id="A", tgt_chain_id="A"):
+                    ref_chain_id="A", tgt_chain_id="A",
+                    target_superposition_positions=None,
+                    target_rmsd_positions=None):
     """Compute Ca-RMSD: superimpose on superposition_indices, measure RMSD on rmsd_indices.
 
-    Uses PDB residue numbers for experimental references and positional indexing for
-    predicted targets. Only uses indices present in both structures.
+    Uses PDB residue numbers for experimental references and independent 1-based
+    positional indexing for predicted targets.  Target positions default to the
+    reference indices for backward compatibility.
     """
     try:
         ref_struct = _pdb_parser.get_structure("ref", reference_pdb)
@@ -142,7 +161,13 @@ def compute_ca_rmsd(target_pdb, reference_pdb, superposition_indices, rmsd_indic
 
         tgt_all_ca = _get_all_ca_atoms(tgt_struct, tgt_chain_id)
 
-        ref_sup, tgt_sup = _select_ref_and_tgt(ref_struct, ref_chain_id, tgt_all_ca, superposition_indices)
+        ref_sup, tgt_sup = _select_ref_and_tgt(
+            ref_struct,
+            ref_chain_id,
+            tgt_all_ca,
+            superposition_indices,
+            target_superposition_positions,
+        )
 
         if len(ref_sup) < 3 or len(tgt_sup) < 3:
             return np.nan
@@ -151,7 +176,13 @@ def compute_ca_rmsd(target_pdb, reference_pdb, superposition_indices, rmsd_indic
         sup.set_atoms(ref_sup, tgt_sup)
         sup.apply(tgt_struct.get_atoms())
 
-        ref_rmsd, tgt_rmsd = _select_ref_and_tgt(ref_struct, ref_chain_id, tgt_all_ca, rmsd_indices)
+        ref_rmsd, tgt_rmsd = _select_ref_and_tgt(
+            ref_struct,
+            ref_chain_id,
+            tgt_all_ca,
+            rmsd_indices,
+            target_rmsd_positions,
+        )
 
         if not ref_rmsd or not tgt_rmsd or len(ref_rmsd) != len(tgt_rmsd):
             return np.nan
@@ -167,17 +198,33 @@ def compute_ca_rmsd(target_pdb, reference_pdb, superposition_indices, rmsd_indic
 
 def _compute_single_pdb(args):
     """Worker: compute RMSD to both reference states for one PDB file."""
-    if len(args) == 12:
+    if len(args) == 16:
+        (pdb_path, ref1, ref2, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
+         ref_chain1, ref_chain2, tgt_chain, tgt_sup1, tgt_rmsd1, tgt_sup2,
+         tgt_rmsd2, method, structure_id) = args
+    elif len(args) == 12:
         (pdb_path, ref1, ref2, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
          ref_chain1, ref_chain2, tgt_chain, method, structure_id) = args
-    else:
+        tgt_sup1, tgt_rmsd1 = sup_idx1, rmsd_idx1
+        tgt_sup2, tgt_rmsd2 = sup_idx2, rmsd_idx2
+    elif len(args) == 11:
         # Backward compatibility for private recovery utilities that use this
         # worker to retain an internal path-level provenance join.
         (pdb_path, ref1, ref2, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
          ref_chain1, ref_chain2, tgt_chain, method) = args
         structure_id = None
-    rmsd1 = compute_ca_rmsd(pdb_path, ref1, sup_idx1, rmsd_idx1, ref_chain1, tgt_chain)
-    rmsd2 = compute_ca_rmsd(pdb_path, ref2, sup_idx2, rmsd_idx2, ref_chain2, tgt_chain)
+        tgt_sup1, tgt_rmsd1 = sup_idx1, rmsd_idx1
+        tgt_sup2, tgt_rmsd2 = sup_idx2, rmsd_idx2
+    else:
+        raise ValueError(f"unsupported RMSD worker task length: {len(args)}")
+    rmsd1 = compute_ca_rmsd(
+        pdb_path, ref1, sup_idx1, rmsd_idx1, ref_chain1, tgt_chain,
+        tgt_sup1, tgt_rmsd1,
+    )
+    rmsd2 = compute_ca_rmsd(
+        pdb_path, ref2, sup_idx2, rmsd_idx2, ref_chain2, tgt_chain,
+        tgt_sup2, tgt_rmsd2,
+    )
     return {
         "method": method,
         "structure_id": structure_id,
@@ -252,12 +299,29 @@ def stream_bioemu_xtc(xtc_path, topology_path, tmp_dir, chunk_size=500):
 
 
 def _get_ref_config(cfg, state_key):
-    """Get pdb path, chain_id, superposition and rmsd indices for a reference state."""
+    """Get reference IDs and independently configurable target positions."""
     ref = cfg["references"][state_key]
     sup = _extract_indices(ref.get("superposition_indices"))
     rmsd = _extract_indices(ref.get("rmsd_indices"))
+    target_sup = _extract_indices(
+        ref.get("target_superposition_positions", ref.get("superposition_indices"))
+    )
+    target_rmsd = _extract_indices(
+        ref.get("target_rmsd_positions", ref.get("rmsd_indices"))
+    )
+    for label, reference_values, target_values in (
+        ("superposition", sup, target_sup),
+        ("RMSD", rmsd, target_rmsd),
+    ):
+        if not reference_values or not target_values:
+            raise ValueError(f"{state_key}: {label} mapping must be non-empty")
+        if len(reference_values) != len(target_values):
+            raise ValueError(
+                f"{state_key}: {label} reference/target mapping lengths differ "
+                f"({len(reference_values)} != {len(target_values)})"
+            )
     chain_id = ref.get("chain_id", "A")
-    return ref["pdb"], chain_id, sup, rmsd
+    return ref["pdb"], chain_id, sup, rmsd, target_sup, target_rmsd
 
 
 def main():
@@ -288,12 +352,10 @@ def main():
     if set(args.methods) != set(DEFAULT_METHODS) and not args.output_csv:
         raise ValueError("--output-csv is required when --methods selects a subset")
 
-    ref1_pdb, ref_chain1, sup_idx1, rmsd_idx1 = _get_ref_config(cfg, "state1")
-    ref2_pdb, ref_chain2, sup_idx2, rmsd_idx2 = _get_ref_config(cfg, "state2")
-
-    if not sup_idx1 or not rmsd_idx1 or not sup_idx2 or not rmsd_idx2:
-        log.error("superposition_indices and rmsd_indices must be defined and non-empty for both reference states")
-        sys.exit(1)
+    (ref1_pdb, ref_chain1, sup_idx1, rmsd_idx1,
+     tgt_sup1, tgt_rmsd1) = _get_ref_config(cfg, "state1")
+    (ref2_pdb, ref_chain2, sup_idx2, rmsd_idx2,
+     tgt_sup2, tgt_rmsd2) = _get_ref_config(cfg, "state2")
 
     # AF_ClaSeq sampled structures may use a different chain than the reference
     af_claseq_chain = cfg.get("af_claseq", {}).get("chain_id", "A")
@@ -303,7 +365,8 @@ def main():
 
     def _make_task(pdb, method, structure_id, tgt_chain="A"):
         return (pdb, ref1_pdb, ref2_pdb, sup_idx1, rmsd_idx1, sup_idx2, rmsd_idx2,
-                ref_chain1, ref_chain2, tgt_chain, method, structure_id)
+                ref_chain1, ref_chain2, tgt_chain, tgt_sup1, tgt_rmsd1,
+                tgt_sup2, tgt_rmsd2, method, structure_id)
 
     def _make_tasks(pdbs, method, source_root, tgt_chain="A"):
         identifiers = assign_structure_ids(method, pdbs, source_root)

@@ -38,3 +38,11 @@ raw_data/
 Run repository-relative public configs from the repository root. Prediction-job
 generation should use the ignored local copy after its paths, scheduler account,
 and site modules have been resolved.
+
+Reference residue IDs and predicted-chain positions normally use the same
+numbers.  When an experimental structure omits residues or uses an offset
+numbering scheme, keep `superposition_indices` and `rmsd_indices` as reference
+PDB residue IDs and provide the corresponding 1-based predicted-chain positions
+with `target_superposition_positions` and `target_rmsd_positions`.  The two
+expanded lists must have equal lengths.  If the target fields are omitted, the
+scorer retains the legacy same-index behavior.
